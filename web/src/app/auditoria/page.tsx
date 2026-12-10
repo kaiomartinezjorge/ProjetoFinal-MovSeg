@@ -1,28 +1,22 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
-import {
-  CheckCircle2,
-  Copy,
-  Link2,
-  RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
-} from "lucide-react";
+import { ArrowUpRight, CheckCircle2, ChevronDown, Copy, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { api } from "@/lib/api";
-import { ETAPAS } from "@/lib/rastreabilidade";
+import { ETAPAS, formatarRegistro } from "@/lib/rastreabilidade";
 import type { AuditoriaLedger, UnidadeResumo } from "@/lib/types";
+
+const card = "portal-surface min-w-0";
 
 function AuditoriaLedger() {
   const unidadeInicial = useSearchParams().get("unidade");
   const [unidades, setUnidades] = useState<UnidadeResumo[]>([]);
   const [selecao, setSelecao] = useState<string | null>(null);
   const [auditoria, setAuditoria] = useState<AuditoriaLedger | null>(null);
-  const [copiado, setCopiado] = useState(false);
   const [validando, setValidando] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [erroLista, setErroLista] = useState<string | null>(null);
@@ -47,222 +41,175 @@ function AuditoriaLedger() {
   useEffect(() => {
     if (!selectedId) return;
     let ativo = true;
-    setValidando(true);
-    setErro(null);
-    setAuditoria(null);
+    queueMicrotask(() => {
+      if (!ativo) return;
+      setValidando(true);
+      setErro(null);
+      setAuditoria(null);
+    });
     api.revalidarLedger(selectedId).then((resultado) => {
       if (ativo) setAuditoria(resultado);
     }).catch(() => {
-      if (ativo) setErro("Não foi possível verificar a integridade desta unidade.");
+      if (ativo) setErro("Não foi possível verificar os registros desta unidade.");
     }).finally(() => {
       if (ativo) setValidando(false);
     });
     return () => { ativo = false; };
   }, [selectedId, revisao]);
 
-  const publicUrl =
-    typeof window !== "undefined" && auditoria
-      ? `${window.location.origin}/rastreio/${encodeURIComponent(auditoria.codigoQr)}`
-      : "";
-  const entregaLegada = unidade?.statusAtual === "ENTREGUE" && auditoria?.blocos.every((bloco) => bloco.etapa !== "POS_ENTREGA");
-  const totalEtapas = Object.keys(ETAPAS).length - (entregaLegada ? 1 : 0);
-
   return (
-      <div className="flex flex-col gap-6">
-        <div className="bg-white rounded-xl p-6 border border-brand-outline/30 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-brand-ink text-brand-line flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-7 h-7" />
-            </div>
-            <div>
-              <h1 className="font-headline text-2xl font-bold text-brand-ink">
-                Auditoria &amp; Ledger Criptográfico
-              </h1>
-              <div className="flex flex-wrap items-center gap-2 mt-1">
-                {unidades.map((u) => (
-                  <button
-                    key={u.id}
-                    onClick={() => setSelecao(u.id)}
-                    aria-pressed={selectedId === u.id}
-                    className={`px-2.5 py-1 rounded font-mono-tech text-xs font-semibold ${
-                      selectedId === u.id
-                        ? "bg-brand-navy text-white"
-                        : "bg-brand-fog text-brand-navy"
-                    }`}
-                  >
-                    {u.codigoQr}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+    <div className="space-y-5 sm:space-y-6">
+      <header className="portal-heading">
+        <h1 className="font-headline text-3xl font-bold tracking-tight sm:text-4xl">Auditoria de registros</h1>
+        <p className="mt-1.5 max-w-2xl text-brand-muted">O MovSeg recalcula os códigos SHA-256 de cada etapa e verifica a ligação entre os registros.</p>
+      </header>
 
-          {selectedId && (
-            <button
-              onClick={() => setRevisao((atual) => atual + 1)}
-              disabled={validando}
-              className="h-12 px-5 rounded-lg bg-brand-ink hover:bg-brand-navy text-white font-headline text-sm font-bold flex items-center gap-2"
-            >
-              <RefreshCw
-                className={`w-4 h-4 ${validando ? "animate-spin" : ""}`}
-              />
-              REVALIDAR ÁRVORE DE MERKLE
-            </button>
-          )}
-        </div>
-
-        {(erroLista || erro) && <p role="alert" className="rounded-xl bg-[#fbe9e6] p-4 text-[#993d30]">{erroLista || erro}</p>}
-        {carregando && <p role="status" className="text-brand-muted">Carregando unidades…</p>}
-        {!carregando && !erroLista && !selectedId && <p className="text-brand-muted">{id ? "A unidade solicitada não foi encontrada." : "Nenhuma unidade cadastrada."}</p>}
-
-        {auditoria && auditoria.unidadeId === selectedId && (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white rounded-xl p-5 border border-brand-outline/30">
-                <span className="font-mono-tech text-[10px] uppercase text-brand-muted">
-                  Integridade Geral
-                </span>
-                <p
-                  className={`font-headline text-2xl font-bold mt-2 ${
-                    auditoria.cadeiaIntegra ? "text-[#2a9d8f]" : "text-[#ba1a1a]"
-                  }`}
-                >
-                  {auditoria.cadeiaIntegra ? "100% Íntegra" : "Quebra Detectada"}
-                </p>
-              </div>
-              <div className="bg-white rounded-xl p-5 border border-brand-outline/30">
-                <span className="font-mono-tech text-[10px] uppercase text-brand-muted">
-                  Marcos Selados
-                </span>
-                <p className="font-headline text-2xl font-bold text-brand-ink mt-2">
-                  {auditoria.totalMarcos} / {totalEtapas} Etapas
-                </p>
-              </div>
-              <div className="bg-white rounded-xl p-5 border border-brand-outline/30">
-                <span className="font-mono-tech text-[10px] uppercase text-brand-muted">
-                  Evidências Verificadas
-                </span>
-                <p className="font-headline text-2xl font-bold text-brand-ink mt-2">
-                  {auditoria.totalEvidencias} Arquivos
-                </p>
-              </div>
-              <div className="bg-white rounded-xl p-5 border border-brand-outline/30">
-                <span className="font-mono-tech text-[10px] uppercase text-brand-muted">
-                  Merkle Root (SHA-256)
-                </span>
-                <p className="font-mono-tech text-xs font-bold text-brand-navy mt-2 break-all">
-                  {auditoria.merkleRoot}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-              <div className="xl:col-span-8 bg-white rounded-xl p-6 border border-brand-outline/30 flex flex-col gap-4">
-                <h2 className="font-headline text-lg font-bold text-brand-ink flex items-center gap-2">
-                  <Link2 className="w-5 h-5 text-brand-steel" />
-                  Cadeia Linear de Blocos Imutáveis
-                </h2>
-
-                {auditoria.blocos.map((b) => (
-                  <div
-                    key={b.marcoId}
-                    className="p-4 rounded-xl bg-brand-fog border border-brand-outline/40 flex flex-col gap-2"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="w-7 h-7 rounded bg-brand-ink text-white font-mono-tech text-xs font-bold flex items-center justify-center">
-                          0{b.sequencia}
-                        </span>
-                        <strong className="font-headline text-brand-ink">
-                          {b.etapa}
-                        </strong>
-                      </div>
-                      <span
-                        className={`px-2.5 py-0.5 rounded font-mono-tech text-[11px] font-bold flex items-center gap-1 ${
-                          b.encadeamentoValido
-                            ? "bg-[#2a9d8f]/15 text-[#2a9d8f]"
-                            : "bg-[#ffdad6] text-[#ba1a1a]"
-                        }`}
-                      >
-                        {b.encadeamentoValido ? (
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                        ) : (
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                        )}
-                        {b.encadeamentoValido ? "HASH CONFERE" : "INVÁLIDO"}
-                      </span>
-                    </div>
-
-                    <div className="bg-white p-3 rounded font-mono-tech text-[11px] flex flex-col gap-1">
-                      <div className="break-all">
-                        <span className="text-brand-muted">HASH BLOCO: </span>
-                        <strong className="text-brand-ink">
-                          {b.hashArmazenado}
-                        </strong>
-                      </div>
-                      <div className="break-all">
-                        <span className="text-brand-muted">PREV HASH: </span>
-                        <span className="text-brand-steel">{b.hashAnterior}</span>
-                      </div>
-                      <div className="flex flex-wrap justify-between text-brand-muted pt-1 border-t border-brand-tint">
-                        <span>{b.responsavel}</span>
-                        <span>
-                          {new Date(b.registradoEm).toLocaleString("pt-BR")}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="xl:col-span-4 bg-white rounded-xl p-6 border border-brand-outline/30 flex flex-col gap-4">
-                <h2 className="font-headline text-lg font-bold text-brand-ink">
-                  Consulta Pública Independente (Sem Login)
-                </h2>
-                <p className="text-xs text-brand-muted">
-                  Escaneie ou compartilhe o QR Code abaixo com o cliente final
-                  para validar a integridade criptográfica e visualizar as
-                  evidências fotográficas (com proteção LGPD).
-                </p>
-                <div className="p-4 rounded-xl bg-brand-fog flex flex-col items-center gap-3">
-                  <QRCodeSVG
-                    value={publicUrl || auditoria.codigoQr}
-                    size={160}
-                    bgColor="#ffffff"
-                    fgColor="#0b2545"
-                  />
-                  <span className="font-mono-tech text-xs font-bold text-brand-ink">
-                    {auditoria.codigoQr}
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(publicUrl);
-                      setCopiado(true);
-                      setTimeout(() => setCopiado(false), 2000);
-                    }}
-                    className="flex-1 h-10 rounded bg-brand-tint hover:bg-brand-tint text-brand-navy font-mono-tech text-xs font-semibold flex items-center justify-center gap-1.5"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    {copiado ? "Link Copiado!" : "Copiar Link"}
-                  </button>
-                  <Link
-                    href={`/rastreio/${encodeURIComponent(auditoria.codigoQr)}`}
-                    className="flex-1 h-10 rounded bg-brand-navy text-white font-mono-tech text-xs font-semibold flex items-center justify-center"
-                  >
-                    Abrir Passaporte
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </>
-        )}
+      <div className={`${card} flex flex-wrap items-end gap-3 p-4 sm:p-5`}>
+        <label className="grid min-w-0 flex-[1_1_16rem] gap-1.5 text-sm font-semibold sm:max-w-xl">
+          Unidade pela etiqueta
+          <select value={selectedId ?? ""} disabled={unidades.length === 0} onChange={(event) => { setSelecao(event.target.value); setErro(null); }}
+            className="form-field text-base font-normal">
+            {!selectedId && <option value="" disabled>Selecione a unidade</option>}
+            {unidades.map((item) => <option key={item.id} value={item.id}>{item.codigoQr} · {item.produto.nome}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={() => setRevisao((atual) => atual + 1)} disabled={validando || !selectedId}
+          className="action-primary">
+          <RefreshCw size={16} aria-hidden="true" /> {validando ? "Verificando…" : "Verificar registros"}
+        </button>
       </div>
+
+      {(erroLista || erro) && <p role="alert" className="rounded-md bg-[#fbe9e6] p-4 text-[#993d30]">{erroLista || erro}</p>}
+      {carregando && <p role="status" className="text-brand-muted">Carregando unidades…</p>}
+      {validando && selectedId && <p role="status" className="text-brand-muted">Verificando o histórico da unidade…</p>}
+      {!carregando && !erroLista && !selectedId && <p className="text-brand-muted">{id ? "A unidade solicitada não foi encontrada." : "Nenhuma unidade cadastrada."}</p>}
+      {unidade && auditoria && auditoria.unidadeId === unidade.id && <ResultadoAuditoria key={unidade.id} unidade={unidade} auditoria={auditoria} />}
+    </div>
   );
 }
 
-export default function AuditoriaLedgerPage() {
+function ResultadoAuditoria({ unidade, auditoria }: { unidade: UnidadeResumo; auditoria: AuditoriaLedger }) {
+  const [mensagemCopia, setMensagemCopia] = useState("");
+  const [mensagemMidias, setMensagemMidias] = useState("");
+  const [checandoMidias, setChecandoMidias] = useState(false);
+  const comRegistros = auditoria.totalMarcos > 0;
+  const entregaLegada = unidade.statusAtual === "ENTREGUE" && auditoria.blocos.every((bloco) => bloco.etapa !== "POS_ENTREGA");
+  const totalEtapas = Object.keys(ETAPAS).length - (entregaLegada ? 1 : 0);
+  const IntegrityIcon = auditoria.cadeiaIntegra ? ShieldCheck : ShieldAlert;
+  const publicPath = `/rastreio/${encodeURIComponent(auditoria.codigoQr)}`;
+  const publicUrl = `${window.location.origin}${publicPath}`;
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setMensagemCopia("Link copiado.");
+    } catch {
+      setMensagemCopia("Não foi possível copiar. Abra a consulta e copie o endereço pelo navegador.");
+    }
+  }
+
+  async function verificarArquivos() {
+    setChecandoMidias(true);
+    setMensagemMidias("");
+    try {
+      const resultado = await api.verificarEvidencias(unidade.id);
+      setMensagemMidias(`${resultado.integras} de ${resultado.total} arquivos íntegros. ${resultado.indisponiveis.length} indisponíveis e ${resultado.divergentes.length} com divergência.`);
+    } catch (erro) {
+      setMensagemMidias(erro instanceof Error ? erro.message : "A verificação dos arquivos falhou.");
+    } finally {
+      setChecandoMidias(false);
+    }
+  }
+
+  return (
+    <>
+      <section aria-labelledby="resultado-auditoria" className="route-surface rounded-[1.25rem] p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <span className="route-mark"><IntegrityIcon size={21} aria-hidden="true" /></span>
+          <div className="min-w-0">
+            <h2 id="resultado-auditoria" className="font-headline text-2xl font-bold">
+              {comRegistros ? auditoria.cadeiaIntegra ? "Registros íntegros" : "Divergência nos registros" : "Nenhuma etapa registrada"}
+            </h2>
+            <p className="mt-1 text-sm text-brand-light">
+              {comRegistros ? auditoria.cadeiaIntegra ? "Os códigos recalculados e o vínculo entre os registros conferem." : "Confira as etapas sinalizadas abaixo." : "A verificação começa no primeiro registro da unidade."}
+            </p>
+          </div>
+        </div>
+        <dl className="mt-5 grid gap-4 border-t border-dashed border-white/25 pt-4 sm:grid-cols-2">
+          <div><dt className="text-sm text-brand-light">Etapas registradas</dt><dd className="font-headline text-2xl font-bold">{auditoria.totalMarcos} de {totalEtapas}</dd></div>
+          <div><dt className="text-sm text-brand-light">Arquivos vinculados às etapas</dt><dd className="font-headline text-2xl font-bold">{auditoria.totalEvidencias}</dd></div>
+        </dl>
+      </section>
+
+      <section className={`${card} space-y-2 p-4`} aria-label="Integridade dos arquivos">
+        <button type="button" className="action-secondary" disabled={checandoMidias || auditoria.totalEvidencias === 0}
+          onClick={verificarArquivos}>{checandoMidias ? "Verificando arquivos…" : "Verificar os arquivos de evidência"}</button>
+        {mensagemMidias && <p role="status">{mensagemMidias}</p>}
+      </section>
+
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(15rem,1fr)]">
+        <section aria-labelledby="etapas-auditoria" className={`${card} p-5 sm:p-6`}>
+          <h2 id="etapas-auditoria" className="font-headline text-xl font-bold">Verificação por etapa</h2>
+          {comRegistros ? (
+            <>
+              <p className="mt-1 text-sm text-brand-muted">Ao abrir um anexo no histórico da unidade, o MovSeg confere o código do arquivo.</p>
+              <ol className="mt-4 divide-y divide-brand-warm-line">
+                {auditoria.blocos.map((bloco) => {
+                  const Icone = bloco.encadeamentoValido ? CheckCircle2 : ShieldAlert;
+                  return (
+                    <li key={bloco.marcoId}>
+                      <details className="group py-3">
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-brand-steel">
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <span className="font-mono-tech grid size-8 shrink-0 place-items-center rounded-full bg-brand-paper text-xs text-brand-copper" aria-hidden="true">{String(bloco.sequencia).padStart(2, "0")}</span>
+                            <strong>{ETAPAS[bloco.etapa] ?? bloco.etapa}</strong>
+                          </span>
+                          <span className={`inline-flex items-center gap-1.5 text-sm font-semibold ${bloco.encadeamentoValido ? "text-[#17634e]" : "text-[#993d30]"}`}>
+                            <Icone size={16} aria-hidden="true" /> {bloco.encadeamentoValido ? "Confere" : "Divergência"}
+                            <ChevronDown size={16} className="text-brand-muted group-open:rotate-180" aria-hidden="true" />
+                          </span>
+                        </summary>
+                        <dl className="mt-3 grid gap-2 rounded-md bg-brand-fog p-3 text-sm">
+                          <div><dt className="text-brand-muted">Código registrado</dt><dd className="font-mono-tech break-all text-xs">{bloco.hashArmazenado}</dd></div>
+                          {!bloco.encadeamentoValido && <div><dt className="text-brand-muted">Código recalculado</dt><dd className="font-mono-tech break-all text-xs">{bloco.hashRecalculado}</dd></div>}
+                          <div><dt className="text-brand-muted">Código anterior</dt><dd className="font-mono-tech break-all text-xs">{bloco.sequencia === 1 ? "Início do histórico" : bloco.hashAnterior}</dd></div>
+                          <div className="text-brand-muted"><dt className="sr-only">Responsável e horário</dt><dd>{bloco.responsavel} · <time dateTime={bloco.registradoEm}>{formatarRegistro(bloco.registradoEm)}</time></dd></div>
+                        </dl>
+                      </details>
+                    </li>
+                  );
+                })}
+              </ol>
+              <details className="mt-3 border-t border-dashed border-brand-warm-line pt-3 text-sm">
+                <summary className="cursor-pointer font-semibold">Código de resumo do histórico (raiz de Merkle)</summary>
+                <p className="mt-2 text-brand-muted">Identificador calculado a partir dos códigos de todas as etapas registradas.</p>
+                <p className="font-mono-tech mt-1 break-all text-xs">{auditoria.merkleRoot}</p>
+              </details>
+            </>
+          ) : <p className="mt-2 text-sm text-brand-muted">As etapas aparecerão aqui assim que forem registradas.</p>}
+        </section>
+
+        <section aria-labelledby="consulta-auditoria" className={`${card} space-y-4 p-5 sm:p-6`}>
+          <div>
+            <h2 id="consulta-auditoria" className="font-headline text-xl font-bold">Consulta pública</h2>
+            <p className="mt-1 text-sm text-brand-muted">Compartilhe a situação, as etapas e os horários com o cliente. Fotos, vídeos e observações ficam no portal da equipe.</p>
+          </div>
+          <div className="grid justify-items-center gap-2 rounded-md border border-dashed border-brand-warm-line bg-brand-paper p-4">
+            <QRCodeSVG value={publicUrl} size={144} marginSize={4} fgColor="#0d1321" title="QR Code da consulta pública" />
+            <p className="font-mono-tech break-all text-center text-xs font-semibold text-brand-copper">{auditoria.codigoQr}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href={publicPath} className="action-primary">Abrir consulta <ArrowUpRight size={15} aria-hidden="true" /></Link>
+            <button type="button" onClick={copiar} className="action-secondary"><Copy size={15} aria-hidden="true" /> Copiar link</button>
+          </div>
+          {mensagemCopia && <p role="status" className="text-sm text-brand-muted">{mensagemCopia}</p>}
+        </section>
+      </div>
+    </>
+  );
+}
+
+export default function AuditoriaPage() {
   return (
     <AdminShell>
       <Suspense fallback={<p role="status">Carregando auditoria…</p>}>

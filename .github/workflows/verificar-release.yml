@@ -1,0 +1,92 @@
+name: Verificar release
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-web:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: movseg_test
+          POSTGRES_PASSWORD: movseg_test
+          POSTGRES_DB: movseg_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U movseg_test -d movseg_test"
+          --health-interval 3s --health-timeout 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Integração com PostgreSQL 16 e artefato da API
+        working-directory: backend
+        env:
+          MOVSEG_TEST_POSTGRES_URL: jdbc:postgresql://localhost:5432/movseg_test
+          MOVSEG_TEST_POSTGRES_USER: movseg_test
+          MOVSEG_TEST_POSTGRES_PASSWORD: movseg_test
+        run: bash gradlew --no-daemon test bootJar
+      - name: Lint, dependências e build da Web
+        working-directory: web
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high
+          npm run lint
+          npm run build
+      - name: Teste Web com API e dados de demonstração isolados
+        env:
+          PGPASSWORD: movseg_test
+          DB_URL: jdbc:postgresql://localhost:5432/movseg_e2e
+          DB_USER: movseg_test
+          DB_PASSWORD: movseg_test
+          STORAGE_DIR: ${{ runner.temp }}/movseg-e2e-evidencias
+          MOVSEG_DEMO_ENABLED: "true"
+          MOVSEG_API_URL: http://127.0.0.1:8080
+        run: |
+          psql -h 127.0.0.1 -U movseg_test -d movseg_test -c 'CREATE DATABASE movseg_e2e'
+          java -jar backend/build/libs/movseg-backend-1.0.0.jar > "$RUNNER_TEMP/movseg-api.log" 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          curl --retry 30 --retry-delay 2 --retry-connrefused --fail --silent --show-error http://127.0.0.1:8080/actuator/health/readiness
+          cd web
+          npx playwright install --with-deps chromium firefox webkit
+          npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verificacao-backend-web
+          path: |
+            backend/build/libs/*.jar
+            backend/build/reports/jacoco/test/
+            backend/build/test-results/test/
+            web/playwright-report/
+            web/test-results/
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.8"
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test

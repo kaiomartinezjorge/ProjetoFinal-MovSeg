@@ -7,9 +7,11 @@ import br.com.movseg.service.CryptoLedgerService;
 import br.com.movseg.service.StorageService;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +20,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Component
+@Profile("!prod")
 @ConditionalOnProperty(name = "movseg.demo.enabled", havingValue = "true")
 public class DataSeeder implements CommandLineRunner {
 
@@ -116,6 +119,7 @@ public class DataSeeder implements CommandLineRunner {
         u1.setDestinoCidade("São José dos Campos/SP");
         u1.setClienteDestinatario("Mariana Oliveira");
         u1.setStatusAtual(StatusUnidade.EM_TRANSPORTE);
+        u1.getUsuariosAutorizados().addAll(List.of(entregador.getId(), inspetor.getId(), operador.getId(), embalador.getId()));
         u1 = unidadeRepository.save(u1);
 
         Instant base = Instant.now().minus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS);
@@ -171,6 +175,7 @@ public class DataSeeder implements CommandLineRunner {
         u2.setDestinoCidade("Belo Horizonte/MG");
         u2.setClienteDestinatario("Carlos Eduardo Ferreira");
         u2.setStatusAtual(StatusUnidade.AVARIADO);
+        u2.getUsuariosAutorizados().addAll(List.of(entregador.getId(), inspetor.getId(), operador.getId(), embalador.getId()));
         u2 = unidadeRepository.save(u2);
 
         MarcoRastreabilidade u2m1 = criarMarco(u2, operador, EtapaRastreabilidade.FABRICACAO, ResultadoMarco.APROVADO,
@@ -266,7 +271,11 @@ public class DataSeeder implements CommandLineRunner {
                   <rect x="44" y="250" width="240" height="44" rx="6" fill="#001026"/>
                   <text x="64" y="278" fill="#2A9D8F" font-family="monospace" font-size="16" font-weight="bold">%s</text>
                 </svg>
-                """, bgHex, legenda, marco.getUnidadeMovel().getCodigoQr(), marco.getEtapa().name(), badge);
+                """, bgHex,
+                HtmlUtils.htmlEscape(legenda, StandardCharsets.UTF_8.name()),
+                HtmlUtils.htmlEscape(marco.getUnidadeMovel().getCodigoQr(), StandardCharsets.UTF_8.name()),
+                marco.getEtapa().name(),
+                HtmlUtils.htmlEscape(badge, StandardCharsets.UTF_8.name()));
 
         String key = String.format("unidades/%s/%s/%s.svg",
                 marco.getUnidadeMovel().getNumeroSerie(),

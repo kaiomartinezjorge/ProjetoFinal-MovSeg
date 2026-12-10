@@ -16,6 +16,7 @@ import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -68,14 +69,28 @@ public class StorageService {
         if (!target.startsWith(rootDir)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Caminho de armazenamento inválido.");
         }
+        Path temporario = null;
         try (var entrada = file.getInputStream()) {
             Files.createDirectories(target.getParent());
-            long tamanho = Files.copy(entrada, target);
-            String sha256 = cryptoService.calcularSha256Hex(new FileSystemResource(target));
+            temporario = Files.createTempFile(target.getParent(), ".upload-", ".part");
+            long tamanho = Files.copy(entrada, temporario, StandardCopyOption.REPLACE_EXISTING);
+            boolean valido;
+            try {
+                valido = FormatoEvidencia.confere(temporario, contentType);
+            } catch (IOException | IllegalArgumentException e) {
+                valido = false;
+            }
+            if (!valido) {
+                throw new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "O conteúdo do arquivo não corresponde a um formato de evidência válido.");
+            }
+            String sha256 = cryptoService.calcularSha256Hex(new FileSystemResource(temporario));
+            Files.move(temporario, target, StandardCopyOption.ATOMIC_MOVE);
             return new ArquivoArmazenado(storageKey, sha256, tamanho, contentType);
         } catch (IOException e) {
             remover(storageKey);
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Erro ao gravar evidência.");
+        } finally {
+            if (temporario != null) remover(rootDir.relativize(temporario).toString());
         }
     }
 
@@ -107,6 +122,10 @@ public class StorageService {
         return !arquivo.isEmpty() && TIPOS_MIDIA.contains(normalizarTipo(arquivo));
     }
 
+    public boolean disponivel() {
+        return Files.isDirectory(rootDir) && Files.isReadable(rootDir) && Files.isWritable(rootDir);
+    }
+
     private String normalizarTipo(MultipartFile arquivo) {
         String tipo = arquivo.getContentType();
         return tipo == null ? "" : tipo.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
@@ -118,7 +137,7 @@ public class StorageService {
             try {
                 Files.deleteIfExists(arquivo);
             } catch (IOException e) {
-                LOG.warn("Falha ao remover arquivo sem registro: {}", storageKey, e);
+                LOG.warn("Falha ao remover arquivo temporário ou revertido do armazenamento");
             }
         }
     }

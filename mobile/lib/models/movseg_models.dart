@@ -94,7 +94,7 @@ class UnidadeResumo {
   final String statusAtual;
   final int totalMarcos;
   final int totalEvidencias;
-  final bool cadeiaIntegra;
+  final bool? cadeiaIntegra;
   final Produto produto;
 
   UnidadeResumo({
@@ -125,7 +125,7 @@ class UnidadeResumo {
         statusAtual: json['statusAtual'] as String,
         totalMarcos: (json['totalMarcos'] as num).toInt(),
         totalEvidencias: (json['totalEvidencias'] as num).toInt(),
-        cadeiaIntegra: json['cadeiaIntegra'] as bool,
+        cadeiaIntegra: json['cadeiaIntegra'] as bool?,
         produto: Produto.fromJson(json['produto'] as Map<String, dynamic>),
       );
 }
@@ -295,11 +295,13 @@ class TimelineUnidade {
 
   factory TimelineUnidade.fromJson(Map<String, dynamic> json) =>
       TimelineUnidade(
-        unidade: UnidadeResumo.fromJson(json['unidade'] as Map<String, dynamic>),
+        unidade:
+            UnidadeResumo.fromJson(json['unidade'] as Map<String, dynamic>),
         auditoria:
             AuditoriaLedger.fromJson(json['auditoria'] as Map<String, dynamic>),
         marcos: ((json['marcos'] as List?) ?? [])
-            .map((e) => MarcoRastreabilidade.fromJson(e as Map<String, dynamic>))
+            .map(
+                (e) => MarcoRastreabilidade.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
 }

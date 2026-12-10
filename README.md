@@ -56,6 +56,7 @@ O portal e o aplicativo usam a logo MovSeg e a paleta fornecida.
 | Creme | `#EEEBDA` | Superfícies claras e contraste em superfícies escuras. |
 
 - **Tipografia:** `Space Grotesk` (títulos e métricas), `Work Sans` (textos e descrições) e `JetBrains Mono` (SKUs, QR Codes, carimbos temporais e hashes SHA-256).
+- **Detalhes no portal:** Cobre (`#934625` em fundos claros e `#EFB48C` em fundos escuros), linhas tracejadas e numeração de etapas retomam as etiquetas e o trajeto de cada móvel.
 
 ---
 
@@ -189,7 +190,7 @@ erDiagram
 ```bash
 docker compose up -d
 ```
-Também é possível usar uma instância PostgreSQL local. Configure `DB_URL`, `DB_USER` e `DB_PASSWORD`. O armazenamento de evidências usa o volume local da API, então apenas o PostgreSQL é necessário para executar o projeto.
+Também é possível usar uma instância PostgreSQL local. Configure `DB_URL`, `DB_USER` e `DB_PASSWORD` no ambiente ou em `backend/config/application.properties`, um arquivo de configuração local. Por exemplo, para um banco na porta 5433, use `DB_URL=jdbc:postgresql://localhost:5433/movseg`. O armazenamento de evidências usa o volume local da API, então apenas o PostgreSQL é necessário para executar o projeto.
 
 ### 2. Backend Centralizado (`backend/`)
 ```bash
@@ -197,7 +198,7 @@ cd backend
 ./gradlew bootRun        # Linux/macOS
 .\gradlew.bat bootRun    # Windows
 ```
-- API disponível em `http://localhost:8080`
+- Verifique a API em `http://localhost:8080/api/v1/health`.
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
 - Executar testes automatizados: `.\gradlew.bat test`
 - Para habilitar os dados de demonstração em um banco novo, use `$env:MOVSEG_DEMO_ENABLED = "true"` no PowerShell ou `export MOVSEG_DEMO_ENABLED=true` no Bash antes de iniciar a API. Em produção, mantenha a demonstração desativada, provisione as contas da equipe e defina um `JWT_SECRET` forte e persistente. Sem essa variável, a API gera uma chave a cada inicialização. Bancos que já receberam as contas de demonstração precisam ter essas contas desativadas ou substituídas antes do uso real.
@@ -210,13 +211,15 @@ npm run dev
 ```
 - Acesse `http://localhost:3000` para a página inicial, `/login` para o portal ou `/rastreio` para a consulta pela etiqueta. O código `MOV-SEC-8893-XP` está disponível com os dados de demonstração.
 
+Com a base de demonstração recém-criada, `MOV-SEC-8893-XP` abre um roupeiro em transporte com cinco das sete etapas registradas. No portal da equipe, `MOV-SEC-5520-RK` abre um rack com avaria detectada na chegada e um chamado aguardando parecer. As imagens desses históricos são ilustrações de demonstração. A consulta pública exibe a situação e as etapas registradas, com seus resultados e horários.
+
 ### 4. Aplicativo móvel para coleta (`mobile/`)
 ```bash
 cd mobile
 flutter pub get
 flutter run --dart-define=API_URL=http://10.0.2.2:8080
 ```
-Para testar a interface Flutter no Chrome, use `flutter run -d chrome --web-port=3001 --dart-define=API_URL=http://localhost:8080`. Inclua `http://localhost:3001` em `CORS_ALLOWED_ORIGINS` da API, mantendo também a origem usada pelo portal. Use o app nativo para verificar permissões e captura no aparelho.
+Para testar a interface Flutter no Chrome, use `flutter run -d chrome --web-port=3001 --dart-define=API_URL=http://localhost:8080`. A API aceita essa origem por padrão. Se você definir `CORS_ALLOWED_ORIGINS`, inclua `http://localhost:3001` e a origem usada pelo portal. Use o app nativo para verificar permissões e captura no aparelho.
 
 ### Credenciais de demonstração
 | Perfil | E-mail | Senha | Plataforma |

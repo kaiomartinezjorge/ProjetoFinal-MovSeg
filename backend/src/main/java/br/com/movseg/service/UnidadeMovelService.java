@@ -7,6 +7,7 @@ import br.com.movseg.dto.CatalogoDtos;
 import br.com.movseg.dto.OcorrenciaDtos;
 import br.com.movseg.dto.RastreabilidadeDtos;
 import br.com.movseg.exception.ApiException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,25 +24,38 @@ public class UnidadeMovelService {
     private final OcorrenciaAvariaRepository ocorrenciaRepository;
     private final ProdutoService produtoService;
     private final CryptoLedgerService cryptoService;
+    private final UsuarioRepository usuarioRepository;
 
     public UnidadeMovelService(
             UnidadeMovelRepository unidadeRepository,
             MarcoRastreabilidadeRepository marcoRepository,
             OcorrenciaAvariaRepository ocorrenciaRepository,
             ProdutoService produtoService,
-            CryptoLedgerService cryptoService
+            CryptoLedgerService cryptoService, UsuarioRepository usuarioRepository
     ) {
         this.unidadeRepository = unidadeRepository;
         this.marcoRepository = marcoRepository;
         this.ocorrenciaRepository = ocorrenciaRepository;
         this.produtoService = produtoService;
         this.cryptoService = cryptoService;
+        this.usuarioRepository = usuarioRepository;
     }
 
     @Transactional(readOnly = true)
-    public List<CatalogoDtos.UnidadeResumoResponse> listar(String busca, StatusUnidade status) {
-        return unidadeRepository.filtrar(busca, status).stream()
-                .map(this::toResumoDto)
+    public List<CatalogoDtos.UnidadeResumoResponse> listar(String busca, StatusUnidade status, int pagina, int tamanho) {
+        var usuario = EscopoUnidades.usuarioAtual();
+        var unidades = unidadeRepository.filtrar(busca == null ? "" : busca.trim(), status,
+                EscopoUnidades.filtro(usuario), PageRequest.of(pagina, tamanho));
+        if (unidades.isEmpty()) return List.of();
+        var contagens = new java.util.HashMap<UUID, MarcoRastreabilidadeRepository.Contagem>();
+        marcoRepository.contarPorUnidade(unidades.stream().map(UnidadeMovel::getId).toList())
+                .forEach(contagem -> contagens.put(contagem.getUnidadeId(), contagem));
+        return unidades.stream()
+                .map(unidade -> {
+                    var contagem = contagens.get(unidade.getId());
+                    return toResumoDto(unidade, contagem == null ? 0 : (int) contagem.getMarcos(),
+                            contagem == null ? 0 : (int) contagem.getEvidencias(), null);
+                })
                 .toList();
     }
 
@@ -54,14 +68,16 @@ public class UnidadeMovelService {
     @Transactional(readOnly = true)
     public RastreabilidadeDtos.TimelineUnidadeResponse buscarTimeline(UUID id) {
         UnidadeMovel u = buscarEntidade(id);
+        EscopoUnidades.exigir(u, EscopoUnidades.usuarioAtual());
         return montarTimeline(u);
     }
 
     @Transactional(readOnly = true)
     public RastreabilidadeDtos.TimelineUnidadeResponse buscarPorIdentificador(String codigo) {
         String termo = codigo.trim();
-        var qr = unidadeRepository.findByCodigoQrIgnoreCase(termo);
-        var serie = unidadeRepository.findByNumeroSerieIgnoreCase(termo);
+        var usuario = EscopoUnidades.usuarioAtual();
+        var qr = unidadeRepository.findByCodigoQrIgnoreCase(termo).filter(u -> EscopoUnidades.podeAcessar(u, usuario));
+        var serie = unidadeRepository.findByNumeroSerieIgnoreCase(termo).filter(u -> EscopoUnidades.podeAcessar(u, usuario));
         if (qr.isPresent() || serie.isPresent()) {
             if (qr.isPresent() && serie.isPresent() && !qr.get().getId().equals(serie.get().getId())) {
                 throw new ApiException(HttpStatus.CONFLICT, "Código ambíguo. Selecione a unidade na lista de pedidos.");
@@ -69,7 +85,8 @@ public class UnidadeMovelService {
             return montarTimeline(qr.orElseGet(serie::get));
         }
 
-        List<UnidadeMovel> encontradas = unidadeRepository.buscarPorLoteOuOrdem(termo);
+        List<UnidadeMovel> encontradas = unidadeRepository.buscarPorLoteOuOrdem(termo,
+                EscopoUnidades.filtro(usuario), PageRequest.of(0, 2));
         if (encontradas.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Nenhuma unidade encontrada para o código informado.");
         }
@@ -122,12 +139,28 @@ public class UnidadeMovelService {
         u.setDestinoCidade(req.destinoCidade());
         u.setClienteDestinatario(req.clienteDestinatario());
         u.setStatusAtual(StatusUnidade.EM_FABRICACAO);
+        u.getUsuariosAutorizados().add(EscopoUnidades.usuarioAtual().getId());
         return toResumoDto(unidadeRepository.save(u));
+    }
+
+    @Transactional
+    public void alterarAcesso(UUID unidadeId, UUID usuarioId, boolean conceder) {
+        var unidade = unidadeRepository.buscarParaAtualizacao(unidadeId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Unidade não encontrada."));
+        if (conceder) {
+            if (usuarioRepository.findById(usuarioId).filter(Usuario::isAtivo).isEmpty()) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Usuário ativo não encontrado.");
+            }
+            unidade.getUsuariosAutorizados().add(usuarioId);
+        } else {
+            unidade.getUsuariosAutorizados().remove(usuarioId);
+        }
     }
 
     @Transactional(readOnly = true)
     public RastreabilidadeDtos.AuditoriaLedgerResponse revalidarLedger(UUID unidadeId) {
         UnidadeMovel u = buscarEntidade(unidadeId);
+        EscopoUnidades.exigir(u, EscopoUnidades.usuarioAtual());
         List<MarcoRastreabilidade> marcos = marcoRepository.findByUnidadeMovelIdOrderByRegistradoEmAsc(u.getId());
         return cryptoService.verificarCadeia(u, marcos);
     }
@@ -156,6 +189,10 @@ public class UnidadeMovelService {
 
     private CatalogoDtos.UnidadeResumoResponse toResumoDto(UnidadeMovel u, List<MarcoRastreabilidade> marcos, boolean integra) {
         int evidencias = marcos.stream().mapToInt(m -> m.getEvidencias().size()).sum();
+        return toResumoDto(u, marcos.size(), evidencias, integra);
+    }
+
+    private CatalogoDtos.UnidadeResumoResponse toResumoDto(UnidadeMovel u, int marcos, int evidencias, Boolean integra) {
         return new CatalogoDtos.UnidadeResumoResponse(
                 u.getId(),
                 u.getNumeroSerie(),
@@ -167,7 +204,7 @@ public class UnidadeMovelService {
                 u.getDestinoCidade(),
                 u.getClienteDestinatario(),
                 u.getStatusAtual(),
-                marcos.size(),
+                marcos,
                 evidencias,
                 integra,
                 produtoService.toDto(u.getProduto()),

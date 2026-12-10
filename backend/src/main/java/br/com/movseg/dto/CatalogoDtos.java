@@ -3,6 +3,7 @@ package br.com.movseg.dto;
 import br.com.movseg.domain.enums.StatusUnidade;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.util.List;
@@ -13,15 +14,15 @@ public final class CatalogoDtos {
     private CatalogoDtos() {}
 
     public record CriarProdutoRequest(
-            @NotBlank String sku,
-            @NotBlank String nome,
-            @NotBlank String linhaProducao,
-            Map<String, Object> especificacoesTecnicas,
-            List<Map<String, Object>> checklistPadrao
+            @NotBlank @Size(max = 60) String sku,
+            @NotBlank @Size(max = 160) String nome,
+            @NotBlank @Size(max = 100) String linhaProducao,
+            @Size(max = 64) Map<String, Object> especificacoesTecnicas,
+            @Size(max = 50) List<Map<String, Object>> checklistPadrao
     ) {}
 
     public record AtualizarChecklistProdutoRequest(
-            @NotNull List<Map<String, Object>> checklistPadrao
+            @NotNull @Size(max = 50) List<Map<String, Object>> checklistPadrao
     ) {}
 
     public record ProdutoResponse(
@@ -36,13 +37,13 @@ public final class CatalogoDtos {
 
     public record CriarUnidadeRequest(
             @NotNull UUID produtoId,
-            @NotBlank String numeroSerie,
-            @NotBlank String loteFabricacao,
-            @NotBlank String ordemProducao,
-            String codigoQr,
-            String transportadora,
-            String destinoCidade,
-            String clienteDestinatario
+            @NotBlank @Size(max = 80) String numeroSerie,
+            @NotBlank @Size(max = 60) String loteFabricacao,
+            @NotBlank @Size(max = 60) String ordemProducao,
+            @Size(max = 80) String codigoQr,
+            @Size(max = 120) String transportadora,
+            @Size(max = 120) String destinoCidade,
+            @Size(max = 160) String clienteDestinatario
     ) {}
 
     public record UnidadeResumoResponse(
@@ -58,7 +59,7 @@ public final class CatalogoDtos {
             StatusUnidade statusAtual,
             int totalMarcos,
             int totalEvidencias,
-            boolean cadeiaIntegra,
+            Boolean cadeiaIntegra,
             ProdutoResponse produto,
             Instant createdAt
     ) {}

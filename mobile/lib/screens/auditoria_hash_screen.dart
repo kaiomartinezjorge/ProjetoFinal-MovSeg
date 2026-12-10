@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../models/etapas.dart';
 import '../models/movseg_models.dart';
 import '../services/api_client.dart';
 import '../theme/deepsea_theme.dart';
+import '../widgets/route_panel.dart';
 
 class AuditoriaHashScreen extends StatefulWidget {
   final MovSegApiClient api;
@@ -55,87 +57,97 @@ class _AuditoriaHashScreenState extends State<AuditoriaHashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final temRegistros = _auditoria.totalMarcos > 0;
+    final totalEtapas = totalEtapasRegistraveis(widget.timeline);
+    final titulo = !temRegistros
+        ? 'Nenhuma etapa registrada'
+        : _auditoria.cadeiaIntegra
+            ? 'Registros íntegros'
+            : 'Divergência nos registros';
+    final tema = Theme.of(context);
+    final (icone, cor, fundo) = !temRegistros
+        ? (
+            Icons.pending_outlined,
+            DeepSeaColors.secondary,
+            DeepSeaColors.accent
+          )
+        : _auditoria.cadeiaIntegra
+            ? (
+                Icons.verified_user_rounded,
+                DeepSeaColors.success,
+                DeepSeaColors.successSurface
+              )
+            : (
+                Icons.gpp_bad_rounded,
+                DeepSeaColors.error,
+                DeepSeaColors.errorSurface
+              );
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      _auditoria.cadeiaIntegra
-                          ? Icons.verified_user_rounded
-                          : Icons.gpp_bad_rounded,
-                      color: _auditoria.cadeiaIntegra
-                          ? DeepSeaColors.success
-                          : DeepSeaColors.error,
+        RoutePanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: fundo,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _auditoria.cadeiaIntegra
-                          ? 'Cadeia de Custódia 100% Íntegra'
-                          : 'Alerta: Divergência Criptográfica',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: DeepSeaColors.primary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'MERKLE ROOT: ${_auditoria.merkleRoot}',
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11,
-                    color: DeepSeaColors.secondaryCobalt,
+                    child: Icon(icone, color: cor, size: 21),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    _MiniMetric(
-                      label: 'MARCOS',
-                      value: '${_auditoria.totalMarcos} / 6',
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      titulo,
+                      style: tema.textTheme.titleLarge
+                          ?.copyWith(color: DeepSeaColors.accent),
                     ),
-                    const SizedBox(width: 8),
-                    _MiniMetric(
-                      label: 'EVIDÊNCIAS',
-                      value: '${_auditoria.totalEvidencias}',
-                    ),
-                    const SizedBox(width: 8),
-                    _MiniMetric(
-                      label: 'VALIDAÇÃO',
-                      value: _auditoria.cadeiaIntegra ? '100%' : 'FALHA',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: _revalidando ? null : _revalidar,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(
-                    _revalidando ? 'REVALIDANDO...' : 'REVALIDAR ÁRVORE AGORA',
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'A auditoria verifica os códigos SHA-256 e o vínculo entre as etapas registradas.',
+                style: TextStyle(color: DeepSeaColors.secondaryContainer),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  _MiniMetric(
+                    label: 'Etapas registradas',
+                    value: '${_auditoria.totalMarcos} de $totalEtapas',
+                  ),
+                  const SizedBox(width: 8),
+                  _MiniMetric(
+                    label: 'Arquivos vinculados',
+                    value: '${_auditoria.totalEvidencias}',
+                  ),
+                ],
+              ),
+            ],
           ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _revalidando ? null : _revalidar,
+          icon: const Icon(Icons.refresh_rounded),
+          label: Text(_revalidando ? 'Verificando…' : 'Verificar registros'),
         ),
         const SizedBox(height: 14),
-        const Text(
-          'Ledger Encadeado (SHA-256)',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w800,
-            color: DeepSeaColors.primary,
+        if (temRegistros)
+          const Text(
+            'Verificação por etapa',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: DeepSeaColors.primary,
+            ),
           ),
-        ),
         const SizedBox(height: 8),
         ..._auditoria.blocos.map(
           (b) => Card(
@@ -148,15 +160,18 @@ class _AuditoriaHashScreenState extends State<AuditoriaHashScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        '0${b.sequencia}. ${b.etapa}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
+                      Expanded(
+                        child: Text(
+                          '${b.sequencia}. ${rotuloEtapa(b.etapa)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
-                        b.encadeamentoValido ? 'CONFERE ✓' : 'QUEBRADO',
+                        b.encadeamentoValido ? 'Confere' : 'Divergência',
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 11,
@@ -180,7 +195,7 @@ class _AuditoriaHashScreenState extends State<AuditoriaHashScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'HASH: ${b.hashArmazenado}',
+                          'Código registrado\n${b.hashArmazenado}',
                           style: const TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 10,
@@ -189,7 +204,7 @@ class _AuditoriaHashScreenState extends State<AuditoriaHashScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'PREV: ${b.hashAnterior}',
+                          'Código anterior\n${b.sequencia == 1 ? 'Início do histórico' : b.hashAnterior}',
                           style: const TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 10,
@@ -212,6 +227,12 @@ class _AuditoriaHashScreenState extends State<AuditoriaHashScreen> {
             ),
           ),
         ),
+        if (temRegistros)
+          ExpansionTile(
+            title: const Text('Resumo do histórico (raiz de Merkle)'),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [SelectableText(_auditoria.merkleRoot)],
+          ),
         const SizedBox(height: 8),
         Card(
           child: Padding(
@@ -219,12 +240,12 @@ class _AuditoriaHashScreenState extends State<AuditoriaHashScreen> {
             child: Column(
               children: [
                 const Text(
-                  'Consulta Pública Independente (Cliente)',
+                  'Código para consulta pública',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Mostre este QR Code ao destinatário na entrega para validar o histórico sem necessidade de login.',
+                  'Escaneie o QR para obter o código da etiqueta e use-o na página de rastreio do MovSeg.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
@@ -266,8 +287,8 @@ class _MiniMetric extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: DeepSeaColors.surfaceLow,
-          borderRadius: BorderRadius.circular(8),
+          color: const Color(0x17FFFFFF),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
           children: [
@@ -275,15 +296,16 @@ class _MiniMetric extends StatelessWidget {
               value,
               style: const TextStyle(
                 fontWeight: FontWeight.w800,
-                fontSize: 15,
-                color: DeepSeaColors.primary,
+                fontSize: 18,
+                color: DeepSeaColors.accent,
               ),
             ),
             Text(
               label,
+              textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 10,
-                color: DeepSeaColors.onSurfaceVariant,
+                fontSize: 11,
+                color: DeepSeaColors.secondaryContainer,
               ),
             ),
           ],

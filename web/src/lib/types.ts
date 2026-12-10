@@ -82,7 +82,7 @@ export interface UnidadeResumo {
   statusAtual: StatusUnidade;
   totalMarcos: number;
   totalEvidencias: number;
-  cadeiaIntegra: boolean;
+  cadeiaIntegra: boolean | null;
   produto: Produto;
   createdAt: string;
 }

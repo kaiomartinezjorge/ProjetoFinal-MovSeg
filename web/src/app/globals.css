@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+:root {
+  --font-work-sans: "Work Sans Variable";
+  --font-space-grotesk: "Space Grotesk Variable";
+  --font-jetbrains-mono: "JetBrains Mono Variable";
+}
+
 @theme static {
   --color-brand-ink: #0d1321;
   --color-brand-navy: #1f2b42;
@@ -13,12 +19,116 @@
   --color-brand-outline: #a0afc3;
   --color-brand-muted: #52647d;
   --color-brand-light: #d6dfeb;
+  --color-brand-warm-line: #e1d9c9;
+  --color-brand-copper: #934625;
+  --color-brand-clay: #efb48c;
 }
 
 body {
   background-color: var(--color-brand-fog);
   color: var(--color-brand-ink);
   font-family: var(--font-work-sans), system-ui, sans-serif;
+}
+
+@layer components {
+  .portal-surface {
+    border: 1px solid var(--color-brand-line);
+    border-radius: 1.125rem;
+    background: white;
+    box-shadow: 0 1px 2px rgb(13 19 33 / 5%), 0 12px 32px -28px rgb(13 19 33 / 45%);
+  }
+
+  .portal-heading {
+    padding-block: .375rem;
+    padding-inline-start: 1rem;
+    border-inline-start: 3px solid var(--color-brand-copper);
+  }
+
+  .portal-heading h1 {
+    font-size: clamp(1.875rem, 3vw, 2.875rem);
+    line-height: 1.06;
+    letter-spacing: -.045em;
+    text-wrap: balance;
+  }
+
+  .action-primary,
+  .action-secondary {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    padding-inline: .95rem;
+    border: 1px solid transparent;
+    border-radius: .75rem;
+    font-size: .875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+  }
+
+  .action-primary {
+    background: var(--color-brand-navy);
+    color: var(--color-brand-cream);
+  }
+
+  .action-primary:not(:disabled):hover {
+    background: var(--color-brand-steel);
+  }
+
+  .action-secondary {
+    border-color: var(--color-brand-line);
+    background: white;
+    color: var(--color-brand-ink);
+  }
+
+  .action-secondary:not(:disabled):hover {
+    border-color: var(--color-brand-slate);
+    background: var(--color-brand-fog);
+  }
+
+  .action-primary:disabled,
+  .action-secondary:disabled {
+    background: var(--color-brand-tint);
+    color: var(--color-brand-muted);
+    cursor: not-allowed;
+  }
+
+  .action-primary:focus-visible,
+  .action-secondary:focus-visible,
+  .form-field:focus-visible {
+    outline: 2px solid var(--color-brand-steel);
+    outline-offset: 2px;
+  }
+
+  .form-field {
+    min-height: 2.875rem;
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--color-brand-outline);
+    border-radius: .75rem;
+    background: var(--color-brand-fog);
+    padding-inline: .875rem;
+    color: var(--color-brand-ink);
+    transition: border-color .18s ease, background-color .18s ease;
+  }
+
+  .form-field:focus {
+    border-color: var(--color-brand-steel);
+    background: white;
+  }
+
+  .route-mark {
+    display: grid;
+    flex-shrink: 0;
+    width: 2.75rem;
+    height: 2.75rem;
+    place-items: center;
+    border: 1px solid rgb(239 180 140 / 30%);
+    border-radius: .875rem;
+    background: rgb(239 180 140 / 10%);
+    color: var(--color-brand-clay);
+  }
 }
 
 .font-headline {
@@ -29,6 +139,21 @@ body {
   font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
 }
 
+.route-surface {
+  background-color: var(--color-brand-ink);
+  background-image:
+    linear-gradient(112deg, var(--color-brand-ink) 18%, rgb(13 19 33 / 28%) 100%),
+    repeating-radial-gradient(ellipse at 100% 0%, transparent 0 27px, rgb(239 180 140 / 14%) 28px 29px, transparent 30px 51px),
+    linear-gradient(135deg, var(--color-brand-ink), var(--color-brand-navy));
+  color: var(--color-brand-cream);
+}
+
+.route-paper {
+  background-image:
+    radial-gradient(ellipse at top right, rgb(239 180 140 / 17%), transparent 42rem),
+    linear-gradient(180deg, transparent 12rem, rgb(231 236 242 / 40%));
+}
+
 .movseg-brand {
   display: block;
   flex: none;
@@ -37,13 +162,17 @@ body {
   overflow: hidden;
   border-radius: 9px;
   background: #020d1c;
+  color: var(--color-brand-paper);
 }
 
-.movseg-brand img {
+.movseg-brand--transparent {
+  background: transparent;
+  color: var(--color-brand-ink);
+}
+
+.movseg-brand svg {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center 67%;
 }
 
 @media (max-width: 560px) {
@@ -61,5 +190,16 @@ body {
   }
   .print-full {
     padding-left: 0 !important;
+  }
+  .route-surface,
+  .route-paper {
+    background-image: none;
+  }
+  .route-surface {
+    background-color: white;
+    color: var(--color-brand-ink);
+  }
+  .portal-surface {
+    box-shadow: none;
   }
 }

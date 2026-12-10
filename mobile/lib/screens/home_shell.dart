@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../models/movseg_models.dart';
 import '../services/api_client.dart';
+import '../theme/deepsea_theme.dart';
 import '../widgets/movseg_logo.dart';
+import '../widgets/route_panel.dart';
 import 'auditoria_hash_screen.dart';
 import 'marcos_timeline_screen.dart';
 import 'novo_registro_screen.dart';
+import 'privacidade_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.api, required this.onLogout});
@@ -90,7 +93,7 @@ class _HomeShellState extends State<HomeShell> {
     final timeline = _timeline;
     return Scaffold(
       appBar: AppBar(
-        title: const MovSegLogo(width: 78, height: 50),
+        title: const MovSegLogo(width: 78, height: 50, showBackground: false),
         actions: [
           if (timeline != null)
             IconButton(
@@ -103,9 +106,21 @@ class _HomeShellState extends State<HomeShell> {
           PopupMenuButton<String>(
             tooltip: 'Conta de trabalho',
             icon: const Icon(Icons.account_circle_outlined),
-            onSelected: (_) async {
-              await widget.api.sair();
-              if (mounted) widget.onLogout();
+            onSelected: (acao) async {
+              if (acao == 'privacidade') {
+                PrivacidadeScreen.abrir(context);
+                return;
+              }
+              try {
+                await widget.api.sair();
+                if (mounted) widget.onLogout();
+              } catch (erro) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(_mensagem(erro))),
+                  );
+                }
+              }
             },
             itemBuilder: (_) => [
               PopupMenuItem(
@@ -113,6 +128,8 @@ class _HomeShellState extends State<HomeShell> {
                 child: Text(widget.api.usuario?.nome ?? 'Conta de trabalho'),
               ),
               const PopupMenuItem(value: 'sair', child: Text('Sair da conta')),
+              const PopupMenuItem(
+                  value: 'privacidade', child: Text('Privacidade')),
             ],
           ),
         ],
@@ -133,12 +150,17 @@ class _HomeShellState extends State<HomeShell> {
               onDestinationSelected: (indice) => setState(() => _aba = indice),
               destinations: const [
                 NavigationDestination(
-                    icon: Icon(Icons.add_a_photo_outlined), label: 'Registrar'),
+                  icon: Icon(Icons.add_a_photo_outlined),
+                  selectedIcon: Icon(Icons.add_a_photo_rounded),
+                  label: 'Registrar',
+                ),
                 NavigationDestination(
                     icon: Icon(Icons.timeline_rounded), label: 'Histórico'),
                 NavigationDestination(
-                    icon: Icon(Icons.verified_user_outlined),
-                    label: 'Auditoria'),
+                  icon: Icon(Icons.verified_user_outlined),
+                  selectedIcon: Icon(Icons.verified_user_rounded),
+                  label: 'Auditoria',
+                ),
               ],
             ),
     );
@@ -148,42 +170,71 @@ class _HomeShellState extends State<HomeShell> {
     final tema = Theme.of(context);
     final resultados = _resultados;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       children: [
-        Text('Qual móvel você vai registrar?',
-            style: tema.textTheme.headlineMedium
-                ?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        const Text('Use o código impresso na etiqueta ou o número do pedido.'),
-        const SizedBox(height: 20),
-        TextField(
-          controller: _busca,
-          enabled: !_ocupado,
-          textCapitalization: TextCapitalization.characters,
-          textInputAction: TextInputAction.search,
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (_) => _buscar(),
-          decoration: const InputDecoration(
-            labelText: 'Etiqueta, série ou pedido',
-            prefixIcon: Icon(Icons.qr_code_2_rounded),
+        RoutePanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.qr_code_2_rounded, color: DeepSeaColors.clay),
+              const SizedBox(height: 12),
+              Text(
+                'Encontre o móvel',
+                style: tema.textTheme.headlineMedium
+                    ?.copyWith(color: DeepSeaColors.accent),
+              ),
+              const SizedBox(height: 7),
+              Text(
+                'Busque pela etiqueta, pelo número de série ou pelo pedido.',
+                style: tema.textTheme.bodyMedium
+                    ?.copyWith(color: DeepSeaColors.secondaryContainer),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed:
-              _ocupado || _busca.text.trim().isEmpty ? null : () => _buscar(),
-          icon: const Icon(Icons.search_rounded),
-          label: const Text('Buscar móvel'),
-        ),
-        if (!_ocupado && (resultados == null || resultados.isEmpty))
-          TextButton(
-            onPressed: () => _buscar(listarTodos: true),
-            child: const Text('Ver móveis cadastrados'),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _busca,
+                  enabled: !_ocupado,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _buscar(),
+                  decoration: const InputDecoration(
+                    labelText: 'Etiqueta, série ou pedido',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _ocupado || _busca.text.trim().isEmpty
+                      ? null
+                      : () => _buscar(),
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                  label: const Text('Buscar móvel'),
+                ),
+                if (!_ocupado && (resultados == null || resultados.isEmpty))
+                  TextButton(
+                    onPressed: () => _buscar(listarTodos: true),
+                    child: const Text('Ver móveis cadastrados'),
+                  ),
+                if (_ocupado) ...[
+                  const SizedBox(height: 12),
+                  const LinearProgressIndicator(
+                    semanticsLabel: 'Buscando unidade',
+                  ),
+                ],
+              ],
+            ),
           ),
-        if (_ocupado) ...[
-          const SizedBox(height: 18),
-          const LinearProgressIndicator(semanticsLabel: 'Buscando unidade'),
-        ],
+        ),
         if (_erro != null) ...[
           const SizedBox(height: 15),
           Semantics(
@@ -199,7 +250,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
         if (resultados != null && resultados.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 12),
+            padding: const EdgeInsets.only(top: 18),
             child: Text('Toque no móvel para continuar',
                 style: tema.textTheme.titleSmall),
           ),
@@ -207,8 +258,19 @@ class _HomeShellState extends State<HomeShell> {
           Card(
             margin: const EdgeInsets.only(top: 10),
             child: ListTile(
-              title: Text(unidade.produto.nome,
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              leading: Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: DeepSeaColors.accent,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: const Icon(
+                  Icons.inventory_2_outlined,
+                  color: DeepSeaColors.copper,
+                ),
+              ),
+              title:
+                  Text(unidade.produto.nome, style: tema.textTheme.titleMedium),
               subtitle:
                   Text('${unidade.codigoQr}\nPedido ${unidade.ordemProducao}'),
               isThreeLine: true,
@@ -222,15 +284,25 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _unidade(TimelineUnidade timeline) {
     final unidade = timeline.unidade;
+    final tema = Theme.of(context);
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: Card(
+            margin: EdgeInsets.zero,
             child: ListTile(
-              leading: const Icon(Icons.inventory_2_outlined),
-              title: Text(unidade.produto.nome,
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              leading: Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: DeepSeaColors.accent,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: const Icon(Icons.qr_code_2_rounded,
+                    color: DeepSeaColors.copper),
+              ),
+              title:
+                  Text(unidade.produto.nome, style: tema.textTheme.titleMedium),
               subtitle:
                   Text('${unidade.codigoQr} · Pedido ${unidade.ordemProducao}'),
               trailing: IconButton(

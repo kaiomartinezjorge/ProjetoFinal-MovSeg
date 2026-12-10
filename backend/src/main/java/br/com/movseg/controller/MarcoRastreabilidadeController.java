@@ -50,6 +50,7 @@ public class MarcoRastreabilidadeController {
     public ResponseEntity<RastreabilidadeDtos.MarcoResponse> registrarMarcoComEvidencias(
             @PathVariable UUID unidadeId,
             @RequestPart("dados") String dadosJson,
+            @RequestHeader(value = "Idempotency-Key", required = false) UUID operacaoId,
             @RequestPart(value = "arquivos", required = false) List<MultipartFile> arquivos,
             @RequestParam(value = "tipos", required = false) List<TipoEvidencia> tipos,
             @RequestParam(value = "legendas", required = false) List<String> legendas,
@@ -69,7 +70,7 @@ public class MarcoRastreabilidadeController {
             throw new ApiException(HttpStatus.BAD_REQUEST, erros.iterator().next().getMessage());
         }
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(marcoService.registrarMarcoComEvidencias(unidadeId, req, arquivos, tipos, legendas, responsavel));
+                .body(marcoService.registrarMarcoComEvidencias(unidadeId, req, arquivos, tipos, legendas, responsavel, operacaoId, dadosJson));
     }
 
     @PostMapping(value = "/marcos/{marcoId}/evidencias", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -94,5 +95,10 @@ public class MarcoRastreabilidadeController {
                 .header("Content-Security-Policy", "sandbox")
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
                 .body(conteudo.resource());
+    }
+
+    @PostMapping("/unidades/{unidadeId}/verificar-evidencias")
+    public ResponseEntity<RastreabilidadeDtos.VerificacaoEvidenciasResponse> verificarEvidencias(@PathVariable UUID unidadeId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(marcoService.verificarEvidencias(unidadeId));
     }
 }

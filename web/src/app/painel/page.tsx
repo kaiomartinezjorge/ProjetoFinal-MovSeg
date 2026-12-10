@@ -10,19 +10,12 @@ import {
 import { AdminShell } from "@/components/AdminShell";
 import { EvidenciaPreview } from "@/components/EvidenciaPreview";
 import { api, getSavedUser } from "@/lib/api";
-import { ETAPAS, formatarRegistro, RESULTADO_CORES, RESULTADOS, STATUS_UNIDADE } from "@/lib/rastreabilidade";
+import { ETAPAS, formatarRegistro, RESULTADO_CORES, RESULTADOS, rotuloOrigem, STATUS_OCORRENCIA, STATUS_UNIDADE } from "@/lib/rastreabilidade";
 import type { EtapaRastreabilidade, MarcoRastreabilidade, TimelineUnidade, UnidadeResumo } from "@/lib/types";
 
-const surface = "rounded-2xl border border-brand-line bg-white";
-const action = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-brand-line bg-white px-3.5 text-sm font-semibold text-brand-ink hover:bg-brand-fog focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-steel";
+const surface = "portal-surface";
+const action = "action-secondary";
 const etapas = Object.entries(ETAPAS) as [EtapaRastreabilidade, string][];
-
-const situacaoOcorrencia = {
-  ABERTO: "Aberta",
-  EM_ANALISE: "Em análise",
-  GARANTIA_APROVADA: "Garantia aprovada",
-  IMPROCEDENTE: "Improcedente",
-};
 
 function normalizar(valor: string) {
   return valor.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -39,22 +32,22 @@ function descritores(unidade: UnidadeResumo) {
 function StatusUnidade({ status }: { status: UnidadeResumo["statusAtual"] }) {
   const cores = status === "AVARIADO" ? "bg-[#fbe9e6] text-[#993d30]"
     : status === "ENTREGUE" ? "bg-[#e9f6ef] text-[#17634e]" : "bg-brand-tint text-brand-muted";
-  return <span className={`inline-flex rounded-md px-2 py-1 text-xs font-semibold ${cores}`}>{STATUS_UNIDADE[status]}</span>;
+  return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${cores}`}>{STATUS_UNIDADE[status]}</span>;
 }
 
 function Marco({ titulo, marco }: { titulo: string; marco?: MarcoRastreabilidade }) {
-  const Marker = marco?.resultado === "REPROVADO" ? TriangleAlert : marco ? Check : Clock3;
+  const Marker = !marco ? Clock3 : marco.resultado === "APROVADO" ? Check : TriangleAlert;
   const cor = marco ? RESULTADO_CORES[marco.resultado] : "bg-brand-fog text-brand-muted";
   return (
-    <li className="relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-3 pb-5 last:pb-0 sm:gap-4 [&:not(:last-child)]:after:absolute [&:not(:last-child)]:after:top-9 [&:not(:last-child)]:after:bottom-0 [&:not(:last-child)]:after:left-[1.0625rem] [&:not(:last-child)]:after:w-px [&:not(:last-child)]:after:bg-brand-line">
-      <span className={`grid size-9 place-items-center rounded-full ${cor}`}><Marker size={17} aria-hidden="true" /></span>
+    <li className="relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-3 pb-5 last:pb-0 sm:gap-4 [&:not(:last-child)]:after:absolute [&:not(:last-child)]:after:top-9 [&:not(:last-child)]:after:bottom-0 [&:not(:last-child)]:after:left-[1.0625rem] [&:not(:last-child)]:after:border-l [&:not(:last-child)]:after:border-dashed [&:not(:last-child)]:after:border-brand-outline">
+      <span className={`grid size-9 place-items-center rounded-xl ${cor}`}><Marker size={17} aria-hidden="true" /></span>
       <article className="min-w-0 pt-1">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 className="font-semibold text-brand-ink">{titulo}</h3>
             {marco && <time dateTime={marco.registradoEm} className="mt-1 block text-sm text-brand-muted">{formatarRegistro(marco.registradoEm)}</time>}
           </div>
-          <span className={`rounded-md px-2 py-1 text-xs font-semibold ${cor}`}>{marco ? RESULTADOS[marco.resultado] : "Pendente"}</span>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${cor}`}>{marco ? RESULTADOS[marco.resultado] : "A registrar"}</span>
         </div>
         {marco && (
           <div className="mt-3 rounded-xl border border-brand-line bg-brand-fog p-3.5">
@@ -78,38 +71,40 @@ function Historico({ dados }: { dados: TimelineUnidade }) {
   const porEtapa = new Map(marcos.map((marco) => [marco.etapa, marco]));
   const entregaLegada = unidade.statusAtual === "ENTREGUE" && !porEtapa.has("POS_ENTREGA");
   const etapasAplicaveis = entregaLegada ? etapas.filter(([id]) => id !== "POS_ENTREGA") : etapas;
-  const progresso = Math.min(100, (porEtapa.size / etapasAplicaveis.length) * 100);
+  const proxima = etapasAplicaveis.find(([etapa]) => !porEtapa.has(etapa));
 
   return (
     <div className="space-y-4">
       <section className={`${surface} overflow-hidden`} aria-labelledby="produto-titulo">
-        <div className="bg-brand-ink p-5 text-white sm:p-6 print:bg-white print:text-brand-ink">
+        <div className="route-surface p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="font-mono-tech break-words text-xs font-medium text-brand-light print:text-brand-muted">{unidade.ordemProducao} · {unidade.codigoQr}</p>
+              <p className="font-mono-tech flex max-w-full items-center gap-2 break-all text-xs font-medium text-brand-clay print:text-brand-muted"><QrCode size={15} className="shrink-0" aria-hidden="true" /> Etiqueta {unidade.codigoQr}</p>
               <h2 id="produto-titulo" className="font-headline mt-2 break-words text-2xl font-bold tracking-tight sm:text-3xl">{unidade.produto.nome}</h2>
               <p className="mt-1 text-sm text-brand-light print:text-brand-muted">{unidade.produto.linhaProducao} · {unidade.produto.sku}</p>
             </div>
             <StatusUnidade status={unidade.statusAtual} />
           </div>
-          <div className="mt-6">
+          <div className="mt-5 border-t border-dashed border-white/25 pt-4 print:border-brand-line">
             <div className="mb-2 flex flex-wrap justify-between gap-2 text-sm">
               <span>Etapas registradas</span>
               <span className="font-semibold text-brand-cream print:text-brand-ink">{porEtapa.size} de {etapasAplicaveis.length}</span>
             </div>
-            <div role="progressbar" aria-label="Etapas registradas" aria-valuenow={porEtapa.size} aria-valuemax={etapasAplicaveis.length} className="h-2 overflow-hidden rounded-full bg-white/15">
-              <div className="h-full rounded-full bg-brand-cream" style={{ width: `${progresso}%` }} />
+            <div role="progressbar" aria-label="Etapas registradas" aria-valuemin={0} aria-valuenow={porEtapa.size} aria-valuemax={etapasAplicaveis.length} className="flex gap-1.5">
+              {etapasAplicaveis.map(([etapa]) => <span key={etapa} className={`h-1.5 flex-1 rounded-sm ${porEtapa.has(etapa) ? "bg-brand-clay" : "bg-white/20"}`} />)}
             </div>
+            {proxima && <p className="mt-2 text-sm text-brand-light print:text-brand-muted">Próxima etapa a registrar · {proxima[1]}</p>}
+            {entregaLegada && <p className="mt-2 text-sm text-brand-light print:text-brand-muted">Este registro segue o fluxo anterior, com seis etapas.</p>}
           </div>
         </div>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-4 p-5 text-sm min-[480px]:grid-cols-2 xl:grid-cols-3 sm:p-6">
           {[
-            ["Série", unidade.numeroSerie], ["Lote", unidade.loteFabricacao], ["Destino", unidade.destinoCidade],
-            ["Transportadora", unidade.transportadora], ["Destinatário", unidade.clienteDestinatario], ["Evidências", unidade.totalEvidencias],
+            ["Ordem de produção", unidade.ordemProducao], ["Número de série", unidade.numeroSerie], ["Lote", unidade.loteFabricacao],
+            ["Destino", unidade.destinoCidade], ["Transportadora", unidade.transportadora], ["Destinatário", unidade.clienteDestinatario],
           ].map(([label, valor]) => (
             <div key={label} className="min-w-0">
               <dt className="text-brand-muted">{label}</dt>
-              <dd className="mt-1 break-words font-semibold">{valor ?? "—"}</dd>
+              <dd className="mt-1 break-words font-semibold">{valor?.trim() || "Não informado"}</dd>
             </div>
           ))}
         </dl>
@@ -124,7 +119,7 @@ function Historico({ dados }: { dados: TimelineUnidade }) {
           <h2 id="linha-titulo" className="font-headline text-xl font-bold">Linha do tempo</h2>
           {marcos.length > 0 && (
             <Link href={`/auditoria?unidade=${encodeURIComponent(unidade.id)}`} className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold hover:underline ${auditoria.cadeiaIntegra ? "bg-[#e9f6ef] text-[#17634e]" : "bg-[#fbe9e6] text-[#993d30]"}`}>
-              <ShieldCheck size={15} aria-hidden="true" /> {auditoria.cadeiaIntegra ? "Cadeia íntegra" : "Cadeia inconsistente"}
+              <ShieldCheck size={15} aria-hidden="true" /> {auditoria.cadeiaIntegra ? "Registros íntegros" : "Divergência nos registros"}
             </Link>
           )}
         </div>
@@ -145,11 +140,12 @@ function Historico({ dados }: { dados: TimelineUnidade }) {
               <li key={item.id} className="rounded-xl border border-[#ead9d3] bg-[#fff9f7] p-4 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <strong>{item.tipoAvaria}</strong>
-                  <span className="text-xs font-semibold text-[#993d30]">{situacaoOcorrencia[item.statusChamado]}</span>
+                  <span className="text-xs font-semibold text-[#993d30]">{STATUS_OCORRENCIA[item.statusChamado]}</span>
                 </div>
                 <p className="mt-1.5 text-brand-muted">{item.descricaoAvaria}</p>
-                <p className="mt-2 text-brand-muted">Detectada em {ETAPAS[item.etapaDeteccao].toLowerCase()} · {formatarRegistro(item.abertoEm)}</p>
-                <p className="mt-1 text-brand-muted">Origem apurada · {item.etapaResponsavelApurada === "INDETERMINADA" ? "Indeterminada" : item.etapaResponsavelApurada === "CLIENTE_RECEBIMENTO" ? "Recebimento pelo cliente" : ETAPAS[item.etapaResponsavelApurada]}</p>
+                <p className="mt-2 text-brand-muted">Etapa de detecção · {ETAPAS[item.etapaDeteccao]}</p>
+                <p className="mt-1 text-brand-muted">Origem no parecer · {rotuloOrigem(item)}</p>
+                <p className="mt-1 text-brand-muted">Abertura · <time dateTime={item.abertoEm}>{formatarRegistro(item.abertoEm)}</time></p>
               </li>
             ))}
           </ul>
@@ -169,22 +165,27 @@ function Pedidos() {
   const [erroHistorico, setErroHistorico] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
+  const [pagina, setPagina] = useState(0);
+  const tamanho = 30;
   const perfil = getSavedUser()?.perfil;
   const podeCadastrar = perfil === "ADMIN" || perfil === "SUPERVISOR_QUALIDADE" || perfil === "OPERADOR_FABRICA";
 
   useEffect(() => {
     let ativo = true;
-    setLoading(true);
-    setErroLista(null);
-    api.listarUnidades().then((lista) => {
+    const carregar = () => {
+      setLoading(true);
+      setErroLista(null);
+      void api.listarUnidades(busca.trim(), pagina, tamanho).then((lista) => {
       if (ativo) setUnidades(lista);
     }).catch((erro: unknown) => {
       if (ativo) setErroLista(erro instanceof Error ? erro.message : "Não foi possível carregar os pedidos.");
     }).finally(() => {
       if (ativo) setLoading(false);
-    });
-    return () => { ativo = false; };
-  }, [reload]);
+      });
+    };
+    const espera = setTimeout(carregar, busca.trim() ? 250 : 0);
+    return () => { ativo = false; clearTimeout(espera); };
+  }, [busca, pagina, reload]);
 
   const pedidos = useMemo(() => {
     const grupos = new Map<string, UnidadeResumo[]>();
@@ -210,13 +211,16 @@ function Pedidos() {
       ?? filtrados.find(([ordem]) => normalizar(ordem) === termo)?.[1][0]
       ?? candidatas.find((unidade) => descritores(unidade).some((valor) => valor.includes(termo)))
       ?? candidatas[0];
-  const selecionadaId = selecionada?.id;
+  const selecionadaId = selecionada?.id ?? unidadeSolicitada;
 
   useEffect(() => {
     if (!selecionadaId) return;
     let ativo = true;
-    setErroHistorico(null);
-    setTimeline(null);
+    queueMicrotask(() => {
+      if (!ativo) return;
+      setErroHistorico(null);
+      setTimeline(null);
+    });
     api.buscarTimeline(selecionadaId).then((dados) => {
       if (ativo) setTimeline(dados);
     }).catch((erro: unknown) => {
@@ -226,46 +230,46 @@ function Pedidos() {
   }, [selecionadaId, reload]);
 
   const metricas = [
-    { label: "Pedidos", valor: pedidos.length, icon: ClipboardList },
-    { label: "Unidades rastreadas", valor: unidades.length, icon: PackageCheck },
-    { label: "Unidades com avaria", valor: unidades.filter((u) => u.statusAtual === "AVARIADO").length, icon: TriangleAlert },
-    { label: "Evidências", valor: unidades.reduce((total, u) => total + u.totalEvidencias, 0), icon: Camera },
+    { label: "Ordens de produção", valor: pedidos.length, icon: ClipboardList, tone: "bg-brand-tint text-brand-steel" },
+    { label: "Móveis cadastrados", valor: unidades.length, icon: PackageCheck, tone: "bg-brand-tint text-brand-steel" },
+    { label: "Móveis com alerta", valor: unidades.filter((u) => u.statusAtual === "AVARIADO").length, icon: TriangleAlert, tone: "bg-[#fbe9e6] text-[#993d30]" },
+    { label: "Arquivos anexados", valor: unidades.reduce((total, u) => total + u.totalEvidencias, 0), icon: Camera, tone: "bg-brand-cream text-brand-copper" },
   ];
 
   return (
     <div className="space-y-5 sm:space-y-6">
       <div className="no-print flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className="portal-heading">
           <h1 className="font-headline text-3xl font-bold tracking-tight sm:text-4xl">Acompanhamento de pedidos</h1>
-          <p className="mt-1.5 text-brand-muted">Consulte as etapas, fotos e ocorrências de cada móvel.</p>
+          <p className="mt-1.5 text-brand-muted">Selecione um móvel por ordem de produção e consulte o histórico da sua etiqueta.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => setReload((value) => value + 1)} type="button" disabled={loading} className={`${action} disabled:opacity-55`}><RefreshCw size={16} aria-hidden="true" /> Atualizar</button>
-          {podeCadastrar && <Link href="/operacoes" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand-ink px-3.5 text-sm font-semibold text-white hover:bg-brand-steel">
+          {podeCadastrar && <Link href="/operacoes" className="action-primary">
             <Plus size={18} aria-hidden="true" /> Nova unidade
           </Link>}
         </div>
       </div>
 
-      <div className="no-print grid grid-cols-2 gap-2.5 xl:grid-cols-4 xl:gap-4">
-        {metricas.map(({ label, valor, icon: Icon }) => (
-          <div key={label} className={`${surface} p-3 sm:p-4`}>
-            <Icon size={18} className="mb-3 text-brand-steel" aria-hidden="true" />
-            <p className="font-headline text-2xl font-bold tabular-nums">{loading || erroLista ? "—" : valor.toLocaleString("pt-BR")}</p>
-            <p className="mt-0.5 text-sm text-brand-muted">{label}</p>
+      <dl className="no-print grid grid-cols-2 gap-2.5 xl:grid-cols-4 xl:gap-4">
+        {metricas.map(({ label, valor, icon: Icon, tone }) => (
+          <div key={label} className="portal-surface min-w-0 p-3 sm:p-4">
+            <span className={`grid size-9 place-items-center rounded-xl ${tone}`}><Icon size={18} aria-hidden="true" /></span>
+            <dt className="mt-3 text-sm font-semibold leading-snug text-brand-muted">{label}</dt>
+            <dd className="font-headline mt-1 text-3xl leading-none font-bold tabular-nums sm:text-4xl">{loading || erroLista ? "—" : valor.toLocaleString("pt-BR")}</dd>
           </div>
         ))}
-      </div>
+      </dl>
 
       {erroLista && <p role="alert" className="rounded-lg border border-[#efccc6] bg-[#fbe9e6] p-4 text-[#993d30]">{erroLista}</p>}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)] print:block">
         <section className={`${surface} no-print min-w-0`} aria-labelledby="pedidos-titulo" aria-busy={loading}>
-          <div className="border-b border-brand-line p-4">
-            <h2 id="pedidos-titulo" className="font-headline text-lg font-bold">Pedidos</h2>
+          <div className="border-b border-brand-warm-line p-4">
+            <h2 id="pedidos-titulo" className="font-headline text-lg font-bold">Ordens de produção</h2>
             <label className="mt-3 flex min-h-11 items-center gap-2 rounded-lg border border-brand-line bg-brand-fog px-3 text-brand-muted focus-within:border-brand-steel focus-within:ring-1 focus-within:ring-brand-steel">
               <Search size={17} className="shrink-0" aria-hidden="true" />
-              <span className="sr-only">Buscar pedido, QR, série ou lote</span>
-              <input type="search" value={busca} onChange={(event) => { setBusca(event.target.value); setId(null); }} placeholder="Pedido, QR, série ou lote" className="min-h-10 w-full min-w-0 bg-transparent text-sm text-brand-ink outline-none placeholder:text-brand-muted" />
+              <span className="sr-only">Buscar por ordem, produto, etiqueta, série ou lote</span>
+              <input type="search" value={busca} maxLength={120} onChange={(event) => { setBusca(event.target.value); setId(null); setPagina(0); }} placeholder="Ordem, produto ou etiqueta" className="min-h-10 w-full min-w-0 bg-transparent text-sm text-brand-ink outline-none placeholder:text-brand-muted" />
             </label>
           </div>
           {loading && !unidades.length ? (
@@ -281,7 +285,7 @@ function Pedidos() {
                     <span className="text-brand-muted">{labelUnidade(itens.length)}</span>
                   </h3>
                   {itens.map((unidade) => (
-                    <button key={unidade.id} type="button" onClick={() => setId(unidade.id)} aria-pressed={unidade.id === selecionadaId} className={`mb-1 block w-full min-w-0 rounded-lg border p-2.5 text-left focus-visible:outline-2 focus-visible:outline-brand-steel ${unidade.id === selecionadaId ? "border-brand-outline bg-brand-tint" : "border-transparent hover:bg-brand-fog"}`}>
+                    <button key={unidade.id} type="button" onClick={() => setId(unidade.id)} aria-pressed={unidade.id === selecionadaId} className={`mb-1 block w-full min-w-0 cursor-pointer rounded-xl border border-l-2 p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-brand-steel ${unidade.id === selecionadaId ? "border-brand-warm-line border-l-brand-copper bg-brand-paper" : "border-transparent hover:bg-brand-fog"}`}>
                       <span className="block break-words text-sm font-semibold">{unidade.produto.nome}</span>
                       <span className="font-mono-tech mt-0.5 block break-all text-xs text-brand-muted">{unidade.codigoQr}</span>
                       <span className="mt-1.5 block"><StatusUnidade status={unidade.statusAtual} /></span>
@@ -290,6 +294,13 @@ function Pedidos() {
                 </div>
               ))}
             </div>
+          )}
+          {(pagina > 0 || unidades.length === tamanho) && (
+            <nav aria-label="Páginas de pedidos" className="flex items-center justify-between gap-2 border-t border-brand-line p-3 text-sm">
+              <button className="action-secondary" disabled={loading || pagina === 0} onClick={() => { setId(null); setPagina((atual) => atual - 1); }}>Anterior</button>
+              <span aria-live="polite">Página {pagina + 1}</span>
+              <button className="action-secondary" disabled={loading || unidades.length < tamanho} onClick={() => { setId(null); setPagina((atual) => atual + 1); }}>Próxima</button>
+            </nav>
           )}
         </section>
 

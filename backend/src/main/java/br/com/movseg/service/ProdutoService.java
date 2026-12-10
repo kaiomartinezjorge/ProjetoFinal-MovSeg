@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -33,11 +34,12 @@ public class ProdutoService {
 
     @Transactional
     public CatalogoDtos.ProdutoResponse criar(CatalogoDtos.CriarProdutoRequest req) {
-        if (produtoRepository.existsBySku(req.sku().trim())) {
+        String sku = req.sku().trim().toUpperCase(Locale.ROOT);
+        if (produtoRepository.existsBySku(sku)) {
             throw new ApiException(HttpStatus.CONFLICT, "Já existe um produto com o SKU " + req.sku());
         }
         Produto p = new Produto();
-        p.setSku(req.sku().trim().toUpperCase());
+        p.setSku(sku);
         p.setNome(req.nome().trim());
         p.setLinhaProducao(req.linhaProducao().trim());
         p.setEspecificacoesTecnicas(req.especificacoesTecnicas() != null

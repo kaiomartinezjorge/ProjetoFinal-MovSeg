@@ -3,32 +3,15 @@
 import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Camera, CircleAlert, ClipboardList, PackageCheck, Search, ShieldCheck } from "lucide-react";
+import { Camera, CircleAlert, ClipboardList, PackageCheck, Search, TriangleAlert } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { api, getSavedUser } from "@/lib/api";
-import { ETAPAS, formatarRegistro } from "@/lib/rastreabilidade";
+import { ETAPAS, formatarRegistro, ORIGENS_AVARIA, rotuloOrigem, STATUS_OCORRENCIA } from "@/lib/rastreabilidade";
 import type { IndicadoresDashboard, OcorrenciaAvaria, OrigemAvaria, StatusOcorrencia } from "@/lib/types";
 
-const origens: Record<OrigemAvaria, string> = {
-  FABRICACAO: "Fabricação",
-  INSPECAO: "Inspeção",
-  EMBALAGEM: "Embalagem",
-  EXPEDICAO: "Expedição",
-  TRANSPORTE: "Transporte",
-  CLIENTE_RECEBIMENTO: "Recebimento ou pós-entrega",
-  INDETERMINADA: "Indeterminada",
-};
-
-const status: Record<StatusOcorrencia, string> = {
-  ABERTO: "Aberto",
-  EM_ANALISE: "Em análise",
-  GARANTIA_APROVADA: "Garantia aprovada",
-  IMPROCEDENTE: "Improcedente",
-};
-
-const card = "rounded-xl border border-brand-line bg-white";
-const control = "min-h-11 w-full rounded-lg border border-brand-outline bg-white px-3 text-base text-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-steel";
-const button = "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-navy px-4 text-sm font-semibold text-white hover:bg-brand-steel disabled:opacity-60";
+const card = "portal-surface";
+const control = "form-field text-base";
+const button = "action-primary";
 
 export default function OcorrenciasPage() {
   return (
@@ -72,19 +55,22 @@ function AssistenciaTecnica() {
     }
   }, [podeVerIndicadores]);
 
-  useEffect(() => { void carregar(); }, [carregar]);
+  useEffect(() => {
+    const pendente = setTimeout(() => { void carregar(); }, 0);
+    return () => clearTimeout(pendente);
+  }, [carregar]);
 
   const indicadores = dados?.indicadores;
   const termo = filtro.trim().toLocaleLowerCase("pt-BR");
   const ocorrencias = (dados?.ocorrencias ?? []).filter((oc) =>
     (!unidadeFiltro || oc.unidadeMovelId === unidadeFiltro) &&
-    [oc.unidadeCodigoQr, oc.unidadeLote, oc.produtoNome, oc.tipoAvaria, status[oc.statusChamado]]
+    [oc.unidadeCodigoQr, oc.unidadeLote, oc.produtoNome, oc.tipoAvaria, STATUS_OCORRENCIA[oc.statusChamado]]
       .some((campo) => campo.toLocaleLowerCase("pt-BR").includes(termo)),
   );
 
   return (
     <div className="flex flex-col gap-6 text-brand-ink">
-      <header>
+      <header className="portal-heading">
         <h1 className="font-headline text-3xl font-bold tracking-tight md:text-4xl">Assistência técnica</h1>
         <p className="mt-1 text-brand-muted">Acompanhe os chamados e consulte as conclusões da análise técnica.</p>
       </header>
@@ -98,29 +84,31 @@ function AssistenciaTecnica() {
 
       {indicadores && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Metrica icone={ClipboardList} titulo="Chamados em aberto" valor={indicadores.ocorrenciasAbertas + indicadores.ocorrenciasEmAnalise} />
-            <Metrica icone={ShieldCheck} titulo="Unidades sem avaria" valor={indicadores.unidadesIntactas}
-              detalhe={indicadores.totalUnidades > 0
-                ? `${indicadores.taxaIntegridadePercentual.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% das unidades`
-                : "Sem unidades cadastradas"}
-            />
-            <Metrica icone={PackageCheck} titulo="Unidades entregues" valor={indicadores.unidadesEntregues}
-              detalhe={`${indicadores.unidadesEmTransporte.toLocaleString("pt-BR")} em transporte`}
-            />
-            <Metrica icone={Camera} titulo="Evidências registradas" valor={indicadores.totalEvidenciasMidia} />
-          </div>
+          <section aria-labelledby="resumo-geral">
+            <h2 id="resumo-geral" className="mb-3 text-sm font-semibold text-brand-muted">Resumo geral · Todos os registros</h2>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Metrica icone={ClipboardList} titulo="Chamados pendentes" valor={indicadores.ocorrenciasAbertas + indicadores.ocorrenciasEmAnalise}
+                detalhe={`${indicadores.ocorrenciasAbertas.toLocaleString("pt-BR")} aguardando análise · ${indicadores.ocorrenciasEmAnalise.toLocaleString("pt-BR")} em análise`} />
+              <Metrica icone={TriangleAlert} titulo="Móveis com alerta de avaria" valor={indicadores.unidadesAvariadas}
+                detalhe={`Em ${indicadores.totalUnidades.toLocaleString("pt-BR")} móveis cadastrados, com base na situação atual.`} />
+              <Metrica icone={PackageCheck} titulo="Entregas registradas" valor={indicadores.unidadesEntregues}
+                detalhe="Inclui entregas com alerta de avaria." />
+              <Metrica icone={Camera} titulo="Arquivos anexados" valor={indicadores.totalEvidenciasMidia}
+                detalhe="Fotos, vídeos e outros anexos." />
+            </div>
+          </section>
           <details className={`${card} p-5`}>
-            <summary className="cursor-pointer font-semibold">Indicadores de avarias</summary>
+            <summary className="cursor-pointer font-semibold">Ocorrências por categoria</summary>
+            <p className="mt-2 max-w-3xl text-sm text-brand-muted">Os gráficos contam chamados de todas as situações. Um móvel pode aparecer em mais de um chamado. A transportadora é a cadastrada na unidade.</p>
             <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              <GraficoBarras titulo="Origem apurada" itens={indicadores.avariasPorOrigem.map((item) => ({
-                ...item, chave: origens[item.chave as OrigemAvaria] ?? item.chave,
+              <GraficoBarras titulo="Origem no parecer" itens={indicadores.avariasPorOrigem.map((item) => ({
+                ...item, chave: item.chave === "SEM_PARECER" ? "Aguardando parecer" : ORIGENS_AVARIA[item.chave as OrigemAvaria] ?? item.chave,
               }))} />
               <GraficoBarras titulo="Linha de produto" itens={indicadores.avariasPorLinhaProduto} />
-              <GraficoBarras titulo="Tipo de avaria" itens={indicadores.avariasPorTipo} />
-              {indicadores.avariasPorCliente && <GraficoBarras titulo="Cliente" itens={indicadores.avariasPorCliente} />}
+              <GraficoBarras titulo="Tipo informado" itens={indicadores.avariasPorTipo} />
+              {indicadores.avariasPorCliente && <GraficoBarras titulo="Cliente identificado" itens={indicadores.avariasPorCliente} />}
               {indicadores.avariasPorTransportadora && <GraficoBarras titulo="Transportadora" itens={indicadores.avariasPorTransportadora} />}
-              <GraficoBarras titulo="Unidades por transportadora" itens={indicadores.unidadesPorTransportadora} />
+              <GraficoBarras titulo="Móveis por transportadora" itens={indicadores.unidadesPorTransportadora} unidade="móveis" />
             </div>
           </details>
         </>
@@ -144,16 +132,16 @@ function AssistenciaTecnica() {
                   <li key={oc.id} className="flex flex-wrap items-start justify-between gap-4 py-4">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <span className="rounded bg-brand-tint px-2 py-0.5 font-semibold text-brand-navy">{status[oc.statusChamado]}</span>
+                        <span className="rounded-full bg-brand-tint px-2.5 py-1 text-xs font-semibold text-brand-navy">{STATUS_OCORRENCIA[oc.statusChamado]}</span>
                         <span className="break-all text-brand-muted">{oc.unidadeCodigoQr}</span>
                       </div>
                       <h3 className="mt-2 text-lg font-semibold">{oc.produtoNome} · {oc.tipoAvaria}</h3>
                       <p className="mt-1 break-words text-sm text-brand-muted">{oc.descricaoAvaria}</p>
                       <dl className="mt-3 grid gap-x-5 gap-y-1 text-sm sm:grid-cols-2">
                         <div><dt className="text-brand-muted">Etapa de detecção</dt><dd className="font-semibold">{ETAPAS[oc.etapaDeteccao] ?? "Registro manual"}</dd></div>
-                        <div><dt className="text-brand-muted">Origem no parecer</dt><dd className="font-semibold">{oc.parecerTecnico ? origens[oc.etapaResponsavelApurada] : "Aguardando análise"}</dd></div>
+                        <div><dt className="text-brand-muted">Origem no parecer</dt><dd className="font-semibold">{rotuloOrigem(oc)}</dd></div>
                       </dl>
-                      <p className="mt-2 text-sm text-brand-muted">{formatarRegistro(oc.abertoEm)}</p>
+                      <p className="mt-2 text-sm text-brand-muted">Abertura · <time dateTime={oc.abertoEm}>{formatarRegistro(oc.abertoEm)}</time></p>
                       {oc.parecerTecnico && <p className="mt-2 break-words text-sm"><strong>Parecer técnico</strong> · {oc.parecerTecnico}</p>}
                       <Link href={`/painel?unidade=${encodeURIComponent(oc.unidadeMovelId)}`} className="mt-3 inline-block text-sm font-semibold text-brand-steel underline underline-offset-4">Ver histórico da unidade</Link>
                     </div>
@@ -216,12 +204,12 @@ function FormularioParecer({ ocorrencia, onClose, onSave }: { ocorrencia: Ocorre
       </div>
       <label className="grid gap-1.5 text-sm font-semibold">Origem apurada
         <select value={origem} onChange={(event) => setOrigem(event.target.value as OrigemAvaria)} className={control}>
-          {Object.entries(origens).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {Object.entries(ORIGENS_AVARIA).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
       <label className="grid gap-1.5 text-sm font-semibold">Situação do chamado
         <select value={decisao} onChange={(event) => setDecisao(event.target.value as StatusOcorrencia)} className={control}>
-          {Object.entries(status).filter(([value]) => value !== "ABERTO").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {Object.entries(STATUS_OCORRENCIA).filter(([value]) => value !== "ABERTO").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
       <label className="grid gap-1.5 text-sm font-semibold">Conclusão e evidências consultadas
@@ -244,25 +232,25 @@ function Metrica({ icone: Icone, titulo, valor, detalhe }: { icone: typeof Camer
         <p className="font-headline mt-1 text-3xl font-bold">{valor.toLocaleString("pt-BR")}</p>
         {detalhe && <p className="mt-1 text-sm text-brand-muted">{detalhe}</p>}
       </div>
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand-steel"><Icone size={18} /></span>
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-cream text-brand-copper"><Icone size={18} aria-hidden="true" /></span>
     </div>
   );
 }
 
-function GraficoBarras({ titulo, itens }: { titulo: string; itens: { chave: string; total: number }[] }) {
+function GraficoBarras({ titulo, itens, unidade = "chamados" }: { titulo: string; itens: { chave: string; total: number }[]; unidade?: string }) {
   const maximo = Math.max(1, ...itens.map((item) => item.total));
   return (
     <figure className="rounded-lg border border-brand-line p-4">
-      <figcaption className="font-semibold">{titulo}</figcaption>
+      <figcaption className="flex flex-wrap items-baseline justify-between gap-1.5 font-semibold">{titulo}<span className="text-xs font-medium text-brand-muted">{unidade}</span></figcaption>
       {itens.length === 0 ? <p className="mt-2 text-sm text-brand-muted">Sem registros.</p> : (
         <ul className="mt-3 flex max-h-64 flex-col gap-3 overflow-auto">
           {itens.map((item) => (
             <li key={item.chave}>
               <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-                <span className="break-words">{item.chave}</span><strong>{item.total}</strong>
+                <span className="break-words">{item.chave}</span><strong>{item.total.toLocaleString("pt-BR")}</strong>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-brand-tint" aria-hidden="true">
-                <div className="h-full rounded-full bg-brand-steel" style={{ width: `${item.total / maximo * 100}%` }} />
+                <div className="h-full rounded-full bg-brand-copper" style={{ width: `${item.total / maximo * 100}%` }} />
               </div>
             </li>
           ))}

@@ -18,10 +18,10 @@ const etapasPorPerfil: Partial<Record<PerfilUsuario, readonly EtapaRastreabilida
   INSPETOR: ["INSPECAO"],
 };
 
-const painel = "min-w-0 rounded-2xl border border-brand-line bg-white p-5 sm:p-6";
-const campo = "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-brand-line bg-brand-fog px-3 py-2 text-sm font-normal text-brand-ink placeholder:text-brand-muted focus-visible:outline-2 focus-visible:outline-brand-steel";
+const painel = "portal-surface min-w-0 p-5 sm:p-6";
+const campo = "form-field mt-1 block py-2 text-sm font-normal placeholder:text-brand-muted";
 const rotulo = "block text-sm font-semibold text-brand-ink";
-const botao = "mt-1 min-h-11 rounded-lg bg-brand-ink px-4 font-semibold text-white hover:bg-brand-steel disabled:opacity-55";
+const botao = "action-primary mt-1";
 
 type Formulario = "produto" | "unidade" | "marco";
 
@@ -59,8 +59,6 @@ function Operacoes() {
 
   useEffect(() => {
     let ativo = true;
-    setCarregando(true);
-    setErroCarga(null);
     Promise.all([api.listarProdutos(), api.listarUnidades()]).then(([listaProdutos, listaUnidades]) => {
       if (!ativo) return;
       setProdutos(listaProdutos);
@@ -122,13 +120,20 @@ function Operacoes() {
           }
           if (arquivo.size > 100 * 1024 * 1024) throw new Error("Escolha uma evidência de até 100 MB.");
           const resultado = valor(dados, "resultado") as ResultadoMarco;
+          const tipoAvaria = valor(dados, "tipoAvaria");
+          const observacoes = valor(dados, "observacoes");
+          if (resultado === "REPROVADO" && (!tipoAvaria || !observacoes)) {
+            throw new Error("Informe o tipo de avaria e descreva o que foi encontrado.");
+          }
           await api.registrarMarcoFabril(selecionada.id, {
             etapa,
             resultado,
             localDescricao: valor(dados, "local"),
-            observacoes: valor(dados, "observacoes"),
+            observacoes,
             checklistMetadados: { origem: "portal_web_fabrica" },
             houveAvaria: resultado === "REPROVADO",
+            tipoAvaria: resultado === "REPROVADO" ? tipoAvaria : undefined,
+            descricaoAvaria: resultado === "REPROVADO" ? observacoes : undefined,
           }, arquivo);
           setId("");
           setSucesso(`${ETAPAS[etapa]} registrada no histórico de ${selecionada.codigoQr}.`);
@@ -136,6 +141,8 @@ function Operacoes() {
         }
       }
       formulario.reset();
+      setCarregando(true);
+      setErroCarga(null);
       setRecarga((atual) => atual + 1);
     } catch (erro) {
       setFalha(erroMensagem(erro));
@@ -147,11 +154,11 @@ function Operacoes() {
   return (
     <div className="space-y-5">
       <div className="no-print flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="portal-heading">
           <h1 className="font-headline text-3xl font-bold tracking-tight sm:text-4xl">Operações</h1>
           <p className="mt-1.5 text-brand-muted">Cadastre móveis, emita etiquetas QR e registre etapas da fábrica.</p>
         </div>
-        <Link href="/painel" className="text-sm font-semibold text-brand-steel hover:underline">Acompanhar pedidos</Link>
+        <Link href="/painel" className="action-secondary">Acompanhar pedidos</Link>
       </div>
       {sucesso && <p role="status" className="no-print rounded-xl border border-[#b9dacf] bg-[#e9f6ef] p-4 text-[#17634e]">{sucesso}</p>}
       {falha && <p role="alert" className="no-print rounded-xl border border-[#efccc6] bg-[#fbe9e6] p-4 text-[#993d30]">{falha}</p>}
@@ -170,7 +177,7 @@ function Operacoes() {
           </div>
         </section>
       )}
-      <div className="no-print flex flex-wrap gap-2" role="group" aria-label="Ações de operações">
+      <div className="no-print flex w-fit max-w-full flex-wrap gap-1.5 rounded-2xl border border-brand-warm-line bg-brand-cream p-1.5" role="group" aria-label="Ações de operações">
         {([
           ["produto", "Cadastrar produto", podeProduto],
           ["unidade", "Gerar etiqueta", podeUnidade],
@@ -178,7 +185,7 @@ function Operacoes() {
         ] as const).map(([tipo, titulo, visivel]) => visivel && (
           <button key={tipo} type="button" aria-pressed={aba === tipo} disabled={Boolean(ocupado)}
             onClick={() => { setAba(tipo); setFalha(null); setSucesso(null); }}
-            className={`min-h-11 rounded-lg border px-4 text-sm font-semibold ${aba === tipo ? "border-brand-navy bg-brand-navy text-brand-cream" : "border-brand-line bg-white text-brand-steel hover:bg-brand-fog"}`}>
+            className={aba === tipo ? "action-primary" : "action-secondary border-transparent bg-transparent"}>
             {titulo}
           </button>
         ))}
@@ -211,8 +218,9 @@ function Operacoes() {
             {etapa && <p className="rounded-lg bg-brand-tint px-3 py-2 text-sm font-semibold text-brand-navy">Etapa a registrar · {ETAPAS[etapa]}</p>}
             {!carregando && !candidatas.length && <p className="text-sm text-brand-muted">Nenhuma unidade aguarda uma etapa disponível para seu perfil.</p>}
             <label className={rotulo}>Resultado<select name="resultado" defaultValue="APROVADO" className={campo}>{Object.entries(RESULTADOS).map(([valor, titulo]) => <option key={valor} value={valor}>{titulo}</option>)}</select></label>
-            <label className={rotulo}>Local<input name="local" required maxLength={200} placeholder="Galpão ou doca" className={campo} /></label>
-            <label className={rotulo}>Observações<textarea name="observacoes" rows={2} className={campo} /></label>
+            <label className={rotulo}>Local<input name="local" maxLength={200} placeholder="Galpão ou doca" className={campo} /></label>
+            <label className={rotulo}>Tipo de avaria (para reprovação)<input name="tipoAvaria" maxLength={80} className={campo} /></label>
+            <label className={rotulo}>Observações ou descrição da avaria<textarea name="observacoes" maxLength={2000} rows={2} className={campo} /></label>
             <label className={rotulo}>Evidência<input name="arquivo" type="file" accept="image/*,video/*" required className={`${campo} cursor-pointer file:mr-2 file:font-semibold file:text-brand-steel`} /></label>
             <button type="submit" disabled={Boolean(ocupado) || carregando || !etapa} className={botao}>{ocupado === "marco" ? "Enviando…" : "Registrar etapa e evidência"}</button>
           </form>

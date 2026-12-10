@@ -15,6 +15,9 @@ public class Produto {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Version
+    private long versao;
+
     @Column(nullable = false, unique = true, length = 60)
     private String sku;
 

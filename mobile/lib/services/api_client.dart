@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,7 +10,22 @@ import '../models/movseg_models.dart';
 class MovSegApiClient {
   static String get baseUrl {
     const envUrl = String.fromEnvironment('API_URL');
-    if (envUrl.isNotEmpty) return envUrl;
+    if (envUrl.isNotEmpty) {
+      final uri = Uri.tryParse(envUrl);
+      if (uri == null ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty ||
+          uri.hasQuery ||
+          uri.hasFragment ||
+          (uri.path.isNotEmpty && uri.path != '/') ||
+          !(['https', if (!kReleaseMode) 'http'].contains(uri.scheme))) {
+        throw Exception('Configure uma URL HTTPS válida para a API do MovSeg.');
+      }
+      return uri.origin;
+    }
+    if (kReleaseMode) {
+      throw Exception('Configure API_URL para executar esta versão do MovSeg.');
+    }
     if (kIsWeb) return 'http://localhost:8080';
     return defaultTargetPlatform == TargetPlatform.android
         ? 'http://10.0.2.2:8080'
@@ -17,63 +34,153 @@ class MovSegApiClient {
 
   static const _tokenKey = 'movseg_mobile_token';
   static const _userKey = 'movseg_mobile_user';
+  static const _sessionKey = 'movseg_mobile_session';
+  static const secureStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    iOptions:
+        IOSOptions(accessibility: KeychainAccessibility.unlocked_this_device),
+  );
 
   String? _token;
+  String? _refresh;
   Usuario? _usuario;
+  Future<bool>? _renovacao;
+  VoidCallback? onSessaoExpirada;
 
   Usuario? get usuario => _usuario;
-  bool get isAuthenticated => _token != null && _usuario != null;
+  bool get isAuthenticated => _refresh != null && _usuario != null;
 
   Future<void> carregarSessao() async {
-    final prefs = await SharedPreferences.getInstance();
-    _token = prefs.getString(_tokenKey);
-    final raw = prefs.getString(_userKey);
-    if (_token == null || raw == null) return;
     try {
-      _usuario = Usuario.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-      final resposta = await http
-          .get(Uri.parse('$baseUrl/api/v1/auth/me'), headers: _authHeaders)
-          .timeout(const Duration(seconds: 8));
-      if (resposta.statusCode == 401 || resposta.statusCode == 403) {
-        await sair();
-      } else if (resposta.statusCode == 200) {
-        _usuario = Usuario.fromJson(
-          jsonDecode(utf8.decode(resposta.bodyBytes)) as Map<String, dynamic>,
-        );
-      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_tokenKey);
+      await prefs.remove(_userKey);
+      if (kIsWeb) return;
+      final raw = await secureStorage.read(key: _sessionKey);
+      if (raw == null) return;
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      _refresh = data['refreshToken'] as String?;
+      _usuario = Usuario.fromJson(data['usuario'] as Map<String, dynamic>);
+      await _renovarSessao();
     } on FormatException {
-      await sair();
+      await _limparSessao();
     } on Exception {
-      // Durante uma falha de conexão, o app exibe a sessão e permite tentar novamente.
+      // O armazenamento seguro preserva a sessão durante falhas de conexão.
     }
   }
 
   Future<void> sair() async {
+    final pendente = _renovacao;
+    if (pendente != null) await pendente;
+    final refresh = _refresh;
+    if (refresh != null) {
+      final resposta = await _postAuth('logout', {'refreshToken': refresh});
+      if (resposta.statusCode != 401 && resposta.statusCode >= 400) {
+        throw _erro(resposta);
+      }
+    }
+    await _limparSessao();
+  }
+
+  Future<void> _limparSessao() async {
     _token = null;
+    _refresh = null;
     _usuario = null;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_tokenKey);
-    await prefs.remove(_userKey);
+    if (!kIsWeb) await secureStorage.delete(key: _sessionKey);
   }
 
   Future<Usuario> login(String login, String senha) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/v1/auth/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'login': login, 'senha': senha}),
-    );
-    if (res.statusCode >= 400) {
-      throw Exception(_extrairErro(utf8.decode(res.bodyBytes), res.statusCode));
-    }
-    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-    final user = Usuario.fromJson(data['usuario'] as Map<String, dynamic>);
-    _token = data['token'] as String;
-    _usuario = user;
+    final res = await _postAuth('login', {'login': login, 'senha': senha});
+    if (res.statusCode >= 400) throw _erro(res);
+    return _salvarSessao(res);
+  }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_tokenKey, _token!);
-    await prefs.setString(_userKey, jsonEncode(user.toJson()));
+  Future<Usuario> _salvarSessao(http.Response resposta) async {
+    final data =
+        jsonDecode(utf8.decode(resposta.bodyBytes)) as Map<String, dynamic>;
+    final user = Usuario.fromJson(data['usuario'] as Map<String, dynamic>);
+    final refresh = data['refreshToken'] as String;
+    if (!kIsWeb) {
+      await secureStorage.write(
+        key: _sessionKey,
+        value: jsonEncode({'refreshToken': refresh, 'usuario': user.toJson()}),
+      );
+    }
+    _token = data['token'] as String;
+    _refresh = refresh;
+    _usuario = user;
     return user;
+  }
+
+  Future<http.Response> _postAuth(String acao, Map<String, String> dados) =>
+      _comPrazo((cliente) => cliente.post(
+            Uri.parse('$baseUrl/api/v1/auth/$acao'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(dados),
+          ));
+
+  Future<bool> _renovarSessao() {
+    return _renovacao ??= _pedirRenovacao().whenComplete(() {
+      _renovacao = null;
+    });
+  }
+
+  Future<bool> _pedirRenovacao() async {
+    final refresh = _refresh;
+    if (refresh == null) return false;
+    final resposta = await _postAuth('refresh', {'refreshToken': refresh});
+    if (resposta.statusCode == 401) {
+      await _limparSessao();
+      onSessaoExpirada?.call();
+      return false;
+    }
+    if (resposta.statusCode >= 400) throw _erro(resposta);
+    await _salvarSessao(resposta);
+    return true;
+  }
+
+  Future<http.Response> _comPrazo(
+    Future<http.Response> Function(http.Client) enviar, {
+    Duration prazo = const Duration(seconds: 20),
+  }) async {
+    final cliente = http.Client();
+    try {
+      return await enviar(cliente).timeout(prazo);
+    } on TimeoutException {
+      throw const MovSegApiError(
+          'A solicitação demorou demais. Tente novamente.', 0);
+    } on http.ClientException {
+      throw const MovSegApiError(
+          'Sem conexão com o MovSeg. Tente novamente.', 0);
+    } finally {
+      cliente.close();
+    }
+  }
+
+  Future<http.Response> _autenticado(
+    Future<http.Response> Function(http.Client) enviar, {
+    Duration prazo = const Duration(seconds: 20),
+  }) async {
+    if (_token == null && !await _renovarSessao()) {
+      throw const MovSegApiError('Sessão expirada. Entre novamente.', 401);
+    }
+    final tokenEnviado = _token;
+    var resposta = await _comPrazo(enviar, prazo: prazo);
+    if (resposta.statusCode == 401 &&
+        ((_token != null && _token != tokenEnviado) ||
+            await _renovarSessao())) {
+      resposta = await _comPrazo(enviar, prazo: prazo);
+    }
+    if (resposta.statusCode >= 400) throw _erro(resposta);
+    return resposta;
+  }
+
+  Future<Map<String, String>> prepararMidia() async {
+    // A reprodução pode abrir múltiplos intervalos autenticados.
+    if (!await _renovarSessao()) {
+      throw const MovSegApiError('Sessão expirada. Entre novamente.', 401);
+    }
+    return _authHeaders;
   }
 
   Map<String, String> get _authHeaders => {
@@ -82,15 +189,17 @@ class MovSegApiClient {
 
   Map<String, String> get headersEvidencia => _authHeaders;
 
-  Future<List<UnidadeResumo>> listarUnidades({String? busca}) async {
+  Future<List<UnidadeResumo>> listarUnidades(
+      {String? busca, int pagina = 0}) async {
     final uri = Uri.parse('$baseUrl/api/v1/unidades').replace(
-      queryParameters:
-          (busca != null && busca.isNotEmpty) ? {'busca': busca} : null,
+      queryParameters: {
+        'pagina': '$pagina',
+        'tamanho': '30',
+        if (busca != null && busca.isNotEmpty) 'busca': busca,
+      },
     );
-    final res = await http.get(uri, headers: _authHeaders);
-    if (res.statusCode >= 400) {
-      throw Exception(_extrairErro(utf8.decode(res.bodyBytes), res.statusCode));
-    }
+    final res = await _autenticado(
+        (cliente) => cliente.get(uri, headers: _authHeaders));
     final list = jsonDecode(utf8.decode(res.bodyBytes)) as List;
     return list
         .map((e) => UnidadeResumo.fromJson(e as Map<String, dynamic>))
@@ -98,40 +207,31 @@ class MovSegApiClient {
   }
 
   Future<TimelineUnidade> buscarTimelinePorCodigo(String codigo) async {
-    final res = await http.get(
-      Uri.parse(
-          '$baseUrl/api/v1/unidades/codigo/${Uri.encodeComponent(codigo)}'),
-      headers: _authHeaders,
-    );
-    if (res.statusCode >= 400) {
-      throw Exception(_extrairErro(utf8.decode(res.bodyBytes), res.statusCode));
-    }
+    final res = await _autenticado((cliente) => cliente.get(
+          Uri.parse(
+              '$baseUrl/api/v1/unidades/codigo/${Uri.encodeComponent(codigo)}'),
+          headers: _authHeaders,
+        ));
     return TimelineUnidade.fromJson(
       jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
     );
   }
 
   Future<TimelineUnidade> buscarTimeline(String unidadeId) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/api/v1/unidades/$unidadeId/timeline'),
-      headers: _authHeaders,
-    );
-    if (res.statusCode >= 400) {
-      throw Exception(_extrairErro(utf8.decode(res.bodyBytes), res.statusCode));
-    }
+    final res = await _autenticado((cliente) => cliente.get(
+          Uri.parse('$baseUrl/api/v1/unidades/$unidadeId/timeline'),
+          headers: _authHeaders,
+        ));
     return TimelineUnidade.fromJson(
       jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
     );
   }
 
   Future<AuditoriaLedger> revalidarLedger(String unidadeId) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/v1/unidades/$unidadeId/revalidar-ledger'),
-      headers: _authHeaders,
-    );
-    if (res.statusCode >= 400) {
-      throw Exception(_extrairErro(utf8.decode(res.bodyBytes), res.statusCode));
-    }
+    final res = await _autenticado((cliente) => cliente.post(
+          Uri.parse('$baseUrl/api/v1/unidades/$unidadeId/revalidar-ledger'),
+          headers: _authHeaders,
+        ));
     return AuditoriaLedger.fromJson(
       jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
     );
@@ -150,13 +250,11 @@ class MovSegApiClient {
     String? tipoAvaria,
     String? descricaoAvaria,
     required List<EvidenciaLocalPayload> evidencias,
+    String? operacaoId,
   }) async {
     final uri = Uri.parse(
       '$baseUrl/api/v1/unidades/$unidadeId/marcos-com-evidencias',
     );
-    final req = http.MultipartRequest('POST', uri);
-    req.headers.addAll(_authHeaders);
-
     final dados = jsonEncode({
       'etapa': etapa,
       'resultado': resultado,
@@ -170,34 +268,40 @@ class MovSegApiClient {
       'descricaoAvaria': descricaoAvaria,
     });
 
-    req.files.add(http.MultipartFile.fromString(
-      'dados',
-      dados,
-      contentType: MediaType('application', 'json'),
-    ));
-
-    for (final ev in evidencias) {
-      final parts = ev.mimeType.split('/');
-      req.files.add(http.MultipartFile.fromBytes(
-        'arquivos',
-        ev.bytes,
-        filename: ev.filename,
-        contentType:
-            MediaType(parts[0], parts.length > 1 ? parts[1] : 'octet-stream'),
+    final res = await _autenticado((cliente) async {
+      final req = http.MultipartRequest('POST', uri);
+      req.headers.addAll(_authHeaders);
+      if (operacaoId != null) req.headers['Idempotency-Key'] = operacaoId;
+      req.files.add(http.MultipartFile.fromString(
+        'dados',
+        dados,
+        contentType: MediaType('application', 'json'),
       ));
-      req.files.add(http.MultipartFile.fromString('tipos', ev.tipoEvidencia));
-      req.files.add(http.MultipartFile.fromString('legendas', ev.legenda));
-    }
 
-    final streamed = await req.send();
-    final res = await http.Response.fromStream(streamed);
-    if (res.statusCode >= 400) {
-      throw Exception(_extrairErro(utf8.decode(res.bodyBytes), res.statusCode));
-    }
+      for (final ev in evidencias) {
+        final parts = ev.mimeType.split('/');
+        req.files.add(http.MultipartFile(
+          'arquivos',
+          ev.abrir(),
+          ev.tamanho,
+          filename: ev.filename,
+          contentType:
+              MediaType(parts[0], parts.length > 1 ? parts[1] : 'octet-stream'),
+        ));
+        req.files.add(http.MultipartFile.fromString('tipos', ev.tipoEvidencia));
+        req.files.add(http.MultipartFile.fromString('legendas', ev.legenda));
+      }
+      return http.Response.fromStream(await cliente.send(req));
+    }, prazo: const Duration(minutes: 5));
     return MarcoRastreabilidade.fromJson(
       jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
     );
   }
+
+  MovSegApiError _erro(http.Response resposta) => MovSegApiError(
+        _extrairErro(utf8.decode(resposta.bodyBytes), resposta.statusCode),
+        resposta.statusCode,
+      );
 
   String _extrairErro(String body, int status) {
     try {
@@ -209,7 +313,10 @@ class MovSegApiClient {
 }
 
 class EvidenciaLocalPayload {
-  final Uint8List bytes;
+  final int tamanho;
+  final Stream<List<int>> Function() abrir;
+  final Uint8List? miniatura;
+  final String? idLocal;
   final String filename;
   final String mimeType;
   final String tipoEvidencia;
@@ -217,7 +324,10 @@ class EvidenciaLocalPayload {
   final String sha256;
 
   EvidenciaLocalPayload({
-    required this.bytes,
+    required this.tamanho,
+    required this.abrir,
+    this.miniatura,
+    this.idLocal,
     required this.filename,
     required this.mimeType,
     required this.tipoEvidencia,
@@ -226,4 +336,14 @@ class EvidenciaLocalPayload {
   });
 
   bool get isVideo => mimeType.startsWith('video/');
+}
+
+class MovSegApiError implements Exception {
+  const MovSegApiError(this.mensagem, this.status);
+
+  final String mensagem;
+  final int status;
+
+  @override
+  String toString() => mensagem;
 }

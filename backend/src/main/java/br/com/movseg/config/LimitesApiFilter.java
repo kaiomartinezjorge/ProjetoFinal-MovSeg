@@ -1,0 +1,74 @@
+package br.com.movseg.config;
+
+import br.com.movseg.domain.entity.Usuario;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Semaphore;
+
+final class LimitesApiFilter extends OncePerRequestFilter {
+    private final Map<String, Integer> contadores = new HashMap<>();
+    private final Semaphore uploads = new Semaphore(4);
+    private long minuto;
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String caminho = request.getRequestURI();
+        String chave = request.getRemoteAddr();
+        boolean upload = "POST".equals(request.getMethod())
+                && (caminho.endsWith("/marcos-com-evidencias") || caminho.endsWith("/evidencias")
+                        || caminho.endsWith("/verificar-evidencias"));
+        int limite = 0;
+        if (caminho.equals("/api/v1/auth/login")) {
+            chave = "login:" + chave;
+            limite = 30;
+        } else if (caminho.equals("/api/v1/auth/refresh")) {
+            chave = "refresh:" + chave;
+            limite = 120;
+        } else if (caminho.startsWith("/api/v1/publico/rastreio/")) {
+            chave = "rastreio:" + chave;
+            limite = 120;
+        } else if (upload) {
+            var auth = SecurityContextHolder.getContext().getAuthentication();
+            chave = "upload:" + (auth != null && auth.getPrincipal() instanceof Usuario usuario ? usuario.getId() : chave);
+            limite = 15;
+        }
+        String requestId = UUID.randomUUID().toString();
+        response.setHeader("X-Request-Id", requestId);
+        try (var ignored = MDC.putCloseable("requestId", requestId)) {
+            if ((limite > 0 && !permitir(chave, limite)) || (upload && !uploads.tryAcquire())) {
+                response.setStatus(429);
+                response.setHeader("Retry-After", "60");
+                response.setContentType("application/json");
+                response.getWriter().write("{\"erro\":\"Limite temporário atingido. Tente novamente em instantes.\"}");
+                return;
+            }
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                if (upload) uploads.release();
+            }
+        }
+    }
+
+    private synchronized boolean permitir(String chave, int limite) {
+        long agora = Instant.now().getEpochSecond() / 60;
+        if (minuto != agora) {
+            contadores.clear();
+            minuto = agora;
+        }
+        if (contadores.size() >= 10_000 && !contadores.containsKey(chave)) return false;
+        return contadores.merge(chave, 1, Integer::sum) <= limite;
+    }
+}

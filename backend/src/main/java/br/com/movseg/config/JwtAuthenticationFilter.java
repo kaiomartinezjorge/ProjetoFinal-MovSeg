@@ -1,6 +1,7 @@
 package br.com.movseg.config;
 
-import br.com.movseg.domain.repository.UsuarioRepository;
+import br.com.movseg.domain.repository.SessaoUsuarioRepository;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,16 +14,18 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.UUID;
+import java.time.Instant;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
-    private final UsuarioRepository usuarioRepository;
+    private final SessaoUsuarioRepository sessoes;
 
-    public JwtAuthenticationFilter(JwtService jwtService, UsuarioRepository usuarioRepository) {
+    public JwtAuthenticationFilter(JwtService jwtService, SessaoUsuarioRepository sessoes) {
         this.jwtService = jwtService;
-        this.usuarioRepository = usuarioRepository;
+        this.sessoes = sessoes;
     }
 
     @Override
@@ -35,20 +38,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7).trim();
             try {
-                String email = jwtService.extrairSubject(token);
-                if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                    usuarioRepository.findByEmailIgnoreCase(email).ifPresent(usuario -> {
-                        if (usuario.isAtivo()) {
+                var claims = jwtService.extrairClaims(token);
+                if (claims.getId() != null && claims.getSubject() != null
+                        && SecurityContextHolder.getContext().getAuthentication() == null) {
+                    sessoes.autenticar(UUID.fromString(claims.getId()), UUID.fromString(claims.getSubject()), Instant.now())
+                            .ifPresent(usuario -> {
                             var auth = new UsernamePasswordAuthenticationToken(
                                     usuario,
                                     null,
                                     List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getPerfil().name()))
                             );
                             SecurityContextHolder.getContext().setAuthentication(auth);
-                        }
                     });
                 }
-            } catch (Exception ignored) {
+            } catch (JwtException | IllegalArgumentException ignored) {
                 // Token inválido ou expirado: segue sem autenticação para ser barrado pelo SecurityFilterChain
             }
         }

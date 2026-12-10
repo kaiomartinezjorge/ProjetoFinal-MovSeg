@@ -14,36 +14,24 @@ import type {
   Usuario,
 } from "./types";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
-
-const TOKEN_KEY = "movseg_admin_token";
-const USER_KEY = "movseg_admin_user";
-
-export function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(TOKEN_KEY);
-}
+let usuarioAtual: Usuario | null = null;
+let renovando: Promise<boolean> | undefined;
 
 export function getSavedUser(): Usuario | null {
-  if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem(USER_KEY);
-  if (!raw) return null;
+  return usuarioAtual;
+}
+
+export function saveSession(usuario: Usuario) {
+  usuarioAtual = usuario;
+}
+
+export function limparSessaoLegada() {
   try {
-    return JSON.parse(raw) as Usuario;
+    localStorage.removeItem("movseg_admin_token");
+    localStorage.removeItem("movseg_admin_user");
   } catch {
-    return null;
+    // Alguns navegadores restringem o armazenamento local.
   }
-}
-
-export function saveSession(token: string, usuario: Usuario) {
-  localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(usuario));
-}
-
-export function clearSession() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
 }
 
 export class ApiError extends Error {
@@ -52,23 +40,59 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit, authenticated = true): Promise<T> {
-  const token = authenticated ? getToken() : null;
-  const headers: Record<string, string> = {
-    ...(init?.headers as Record<string, string>),
-  };
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
+export async function fetchApi(path: string, init?: RequestInit, authenticated = true): Promise<Response> {
+  const demorada = init?.body instanceof FormData || path.endsWith("/verificar-evidencias");
+  const timeout = AbortSignal.timeout(demorada ? 300_000 : 30_000);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  const options = { ...init, signal, cache: "no-store" as const, credentials: "same-origin" as const };
+  try {
+    let response = await fetch(path, options);
+    if (authenticated && response.status === 401 && await renovarSessao()) {
+      response = await fetch(path, options);
+    }
+    if (authenticated && response.status === 401) {
+      usuarioAtual = null;
+      window.dispatchEvent(new Event("movseg-sessao-expirada"));
+    }
+    return response;
+  } catch (error) {
+    if ((error instanceof TypeError || timeout.aborted) && !init?.signal?.aborted) {
+      throw new ApiError("Não foi possível conectar à API do MovSeg. Tente novamente em instantes.", 0);
+    }
+    throw error;
   }
-  if (init?.body && !(init.body instanceof FormData) && !headers["Content-Type"]) {
-    headers["Content-Type"] = "application/json";
+}
+
+function renovarSessao() {
+  if (!renovando) {
+    const tentar = async () => {
+      const atual = await fetchApi("/api/v1/auth/me", undefined, false);
+      if (atual.ok) return true;
+      const nova = await fetchApi("/api/v1/auth/refresh", { method: "POST" }, false);
+      if (!nova.ok && nova.status !== 401) throw new ApiError("Não foi possível renovar a sessão.", nova.status);
+      return nova.ok;
+    };
+    renovando = (async () => {
+      try {
+        return await (navigator.locks ? navigator.locks.request("movseg-sessao", tentar) : tentar());
+      } finally {
+        renovando = undefined;
+      }
+    })();
+  }
+  return renovando;
+}
+
+async function request<T>(path: string, init?: RequestInit, authenticated = true): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetchApi(path, {
     ...init,
     headers,
-    cache: "no-store",
-  });
+  }, authenticated);
 
   if (!res.ok) {
     let msg = `Erro HTTP ${res.status}`;
@@ -80,28 +104,42 @@ async function request<T>(path: string, init?: RequestInit, authenticated = true
     }
     throw new ApiError(msg, res.status);
   }
-  return (await res.json()) as T;
+  return res.status === 204 ? undefined as T : (await res.json()) as T;
 }
 
 export const api = {
   login: (login: string, senha: string) =>
-    request<{ token: string; tipo: string; usuario: Usuario }>(
+    request<{ usuario: Usuario }>(
       "/api/v1/auth/login",
       {
         method: "POST",
         body: JSON.stringify({ login, senha }),
-      }
+      },
+      false,
     ),
 
   me: () => request<Usuario>("/api/v1/auth/me"),
 
+  logout: async () => {
+    const sair = () => request<void>("/api/v1/auth/logout", { method: "POST" }, false);
+    await (navigator.locks ? navigator.locks.request("movseg-sessao", sair) : sair());
+    usuarioAtual = null;
+  },
+
   indicadores: () =>
     request<IndicadoresDashboard>("/api/v1/dashboard/indicadores"),
 
-  listarUnidades: (busca?: string) =>
+  listarUnidades: (busca?: string, pagina = 0, tamanho = 50) =>
     request<UnidadeResumo[]>(
-      `/api/v1/unidades${busca ? `?busca=${encodeURIComponent(busca)}` : ""}`
+      `/api/v1/unidades?pagina=${pagina}&tamanho=${tamanho}${busca ? `&busca=${encodeURIComponent(busca)}` : ""}`
     ),
+
+  listarUsuarios: () => request<Usuario[]>("/api/v1/auth/usuarios"),
+
+  alterarAcesso: (unidadeId: string, usuarioId: string, conceder: boolean) =>
+    request<void>(`/api/v1/unidades/${unidadeId}/acessos/${usuarioId}`, {
+      method: conceder ? "PUT" : "DELETE",
+    }),
 
   buscarTimelinePorCodigo: (codigo: string) =>
     request<TimelineUnidade>(
@@ -131,6 +169,11 @@ export const api = {
       method: "POST",
     }),
 
+  verificarEvidencias: (unidadeId: string) =>
+    request<{ total: number; integras: number; indisponiveis: string[]; divergentes: string[] }>(
+      `/api/v1/unidades/${unidadeId}/verificar-evidencias`, { method: "POST" },
+    ),
+
   registrarMarcoFabril: (
     unidadeId: string,
     payload: {
@@ -144,12 +187,14 @@ export const api = {
       descricaoAvaria?: string;
     },
     arquivo: File,
+    operacao = crypto.randomUUID(),
   ) => {
     const form = new FormData();
     form.append("dados", JSON.stringify(payload));
     form.append("arquivos", arquivo);
     return request(`/api/v1/unidades/${unidadeId}/marcos-com-evidencias`, {
       method: "POST",
+      headers: { "Idempotency-Key": operacao },
       body: form,
     });
   },

@@ -1,24 +1,10 @@
 import type { Metadata } from "next";
-import { JetBrains_Mono, Space_Grotesk, Work_Sans } from "next/font/google";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource-variable/work-sans";
+import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-space-grotesk",
-  weight: ["500", "600", "700"],
-});
-
-const workSans = Work_Sans({
-  subsets: ["latin"],
-  variable: "--font-work-sans",
-  weight: ["400", "500", "600"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-jetbrains-mono",
-  weight: ["400", "500", "600", "700"],
-});
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
@@ -27,7 +13,8 @@ export const metadata: Metadata = {
   },
   description:
     "Evidências fotográficas e acompanhamento de pedidos da fábrica ao cliente. Rastreabilidade e assistência técnica para Móveis Matos & Lopes.",
-  icons: { icon: "/movseg-icon.png" },
+  icons: { icon: "/movseg-icon.svg" },
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({
@@ -36,10 +23,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html
-      lang="pt-BR"
-      className={`${spaceGrotesk.variable} ${workSans.variable} ${jetbrainsMono.variable}`}
-    >
+    <html lang="pt-BR">
       <body className="min-h-screen antialiased">
         {children}
       </body>

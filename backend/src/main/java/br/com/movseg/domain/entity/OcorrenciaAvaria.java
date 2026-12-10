@@ -15,6 +15,9 @@ public class OcorrenciaAvaria {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Version
+    private long versao;
+
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "unidade_movel_id", nullable = false)
     private UnidadeMovel unidadeMovel;

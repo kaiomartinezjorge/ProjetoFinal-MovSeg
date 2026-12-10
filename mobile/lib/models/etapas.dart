@@ -34,6 +34,13 @@ EtapaColeta? proximaEtapa(TimelineUnidade timeline) {
   return EtapaColeta.values.elementAtOrNull(ultimaOrdem);
 }
 
+int totalEtapasRegistraveis(TimelineUnidade timeline) {
+  final entregaLegada = timeline.unidade.statusAtual == 'ENTREGUE' &&
+      !timeline.marcos
+          .any((marco) => marco.etapa == EtapaColeta.posEntrega.codigo);
+  return EtapaColeta.values.length - (entregaLegada ? 1 : 0);
+}
+
 String rotuloEtapa(String codigo) =>
     EtapaColeta.values
         .where((etapa) => etapa.codigo == codigo)

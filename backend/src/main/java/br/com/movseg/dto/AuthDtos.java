@@ -3,6 +3,8 @@ package br.com.movseg.dto;
 import br.com.movseg.domain.enums.PerfilUsuario;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.util.UUID;
 
@@ -11,9 +13,9 @@ public final class AuthDtos {
 
     public record LoginRequest(
             @NotBlank(message = "E-mail ou matrícula é obrigatório")
-            String login,
+            @Size(max = 160) String login,
             @NotBlank(message = "Senha é obrigatória")
-            String senha
+            @Size(max = 72) String senha
     ) {}
 
     public record UsuarioResponse(
@@ -29,6 +31,23 @@ public final class AuthDtos {
     public record LoginResponse(
             String token,
             String tipo,
-            UsuarioResponse usuario
+            UsuarioResponse usuario,
+            String refreshToken,
+            long refreshExpiresIn
     ) {}
+
+    public record RenovarRequest(@NotBlank @Size(max = 90) String refreshToken) {}
+
+    public record CriarUsuarioRequest(
+            @NotBlank @Size(max = 60) String matriculaOuClientId,
+            @NotBlank @Size(max = 120) String nome,
+            @NotBlank @Email @Size(max = 160) String email,
+            @NotNull PerfilUsuario perfil,
+            @Size(max = 100) String terminalOuVeiculo,
+            @NotBlank @Size(min = 12, max = 72) String senha) {}
+
+    public record TrocarSenhaRequest(@NotBlank @Size(min = 12, max = 72) String senha) {}
+    public record TrocarMinhaSenhaRequest(@NotBlank @Size(max = 72) String senhaAtual,
+                                        @NotBlank @Size(min = 12, max = 72) String senha) {}
+    public record AlterarStatusRequest(@NotNull Boolean ativo) {}
 }

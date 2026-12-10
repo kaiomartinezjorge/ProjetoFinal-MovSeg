@@ -5,6 +5,9 @@ import br.com.movseg.dto.CatalogoDtos;
 import br.com.movseg.dto.RastreabilidadeDtos;
 import br.com.movseg.service.UnidadeMovelService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,10 +28,26 @@ public class UnidadeMovelController {
 
     @GetMapping
     public ResponseEntity<List<CatalogoDtos.UnidadeResumoResponse>> listar(
-            @RequestParam(required = false) String busca,
-            @RequestParam(required = false) StatusUnidade status
+            @RequestParam(required = false) @Size(max = 120) String busca,
+            @RequestParam(required = false) StatusUnidade status,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int pagina,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(100) int tamanho
     ) {
-        return ResponseEntity.ok(unidadeService.listar(busca, status));
+        return ResponseEntity.ok(unidadeService.listar(busca, status, pagina, tamanho));
+    }
+
+    @PutMapping("/{id}/acessos/{usuarioId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR_QUALIDADE')")
+    public ResponseEntity<Void> concederAcesso(@PathVariable UUID id, @PathVariable UUID usuarioId) {
+        unidadeService.alterarAcesso(id, usuarioId, true);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{id}/acessos/{usuarioId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR_QUALIDADE')")
+    public ResponseEntity<Void> revogarAcesso(@PathVariable UUID id, @PathVariable UUID usuarioId) {
+        unidadeService.alterarAcesso(id, usuarioId, false);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{id}/timeline")

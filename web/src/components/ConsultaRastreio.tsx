@@ -11,19 +11,21 @@ export function ConsultaRastreio({ codigoInicial = "" }: { codigoInicial?: strin
   const valido = Boolean(termo && termo !== "." && termo !== "..");
 
   return (
-    <section className="overflow-hidden rounded-2xl bg-brand-ink p-5 text-white sm:p-8">
-      <span className="grid size-11 place-items-center rounded-[11px] bg-brand-cream text-brand-ink"><QrCode size={23} aria-hidden="true" /></span>
-      <h1 className="font-headline mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Rastreie seu móvel</h1>
-      <p className="mt-2 text-brand-light">Use o código ao lado do QR na etiqueta do móvel para acompanhar as etapas registradas.</p>
+    <section aria-labelledby="titulo-consulta" className="route-surface grid items-center gap-5 overflow-hidden rounded-[1.5rem] p-5 sm:gap-7 sm:p-8 md:grid-cols-[1.18fr_minmax(0,1fr)] lg:p-9">
+      <div>
+        <span className="route-mark"><QrCode size={22} aria-hidden="true" /></span>
+        <h1 id="titulo-consulta" className="font-headline mt-4 text-3xl leading-none font-bold tracking-[-.045em] sm:text-5xl">Rastreie seu móvel<span className="text-brand-clay">.</span></h1>
+        <p className="mt-3 max-w-sm text-sm text-brand-light sm:text-base">Digite o código impresso ao lado do QR para ver a situação do móvel e as etapas registradas.</p>
+      </div>
       <form onSubmit={(event) => {
         event.preventDefault();
         if (valido) router.push(`/rastreio/${encodeURIComponent(termo)}`);
-      }} className="mt-5 flex max-w-[38rem] flex-wrap items-end gap-2.5">
-        <label className="min-w-[min(100%,14rem)] flex-1">
-          <span className="mb-1.5 block text-sm font-semibold text-white">Código de rastreio</span>
-          <input value={codigo} onChange={(event) => setCodigo(event.target.value)} maxLength={100} required autoCapitalize="characters" spellCheck={false} placeholder="Ex. MOV-SEC-8893-XP" className="font-mono-tech min-h-12 w-full rounded-lg border border-brand-line bg-white px-3.5 text-sm text-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cream" />
+      }} className="grid min-w-0 gap-3 rounded-2xl border border-brand-warm-line bg-brand-paper p-4 text-brand-ink sm:p-5">
+        <label className="min-w-0">
+          <span className="mb-2 block text-sm font-semibold">Código de rastreio</span>
+          <input value={codigo} onChange={(event) => setCodigo(event.target.value)} maxLength={100} required autoCapitalize="characters" spellCheck={false} placeholder="Ex. MOV-SEC-8893-XP" className="form-field font-mono-tech min-h-12 bg-white text-sm" />
         </label>
-        <button type="submit" disabled={!valido} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-brand-cream px-4 font-semibold text-brand-ink hover:bg-brand-light disabled:opacity-60">
+        <button type="submit" disabled={!valido} className="action-primary">
           <Search size={18} aria-hidden="true" /> Consultar
         </button>
       </form>

@@ -21,15 +21,15 @@ public final class RastreabilidadeDtos {
             @NotNull(message = "Informe a etapa do registro.") EtapaRastreabilidade etapa,
             @NotNull(message = "Informe o resultado da vistoria.") ResultadoMarco resultado,
             @Size(max = 200, message = "O local deve ter até 200 caracteres.") String localDescricao,
-            String observacoes,
-            Map<String, Object> checklistMetadados,
+            @Size(max = 2000) String observacoes,
+            @Size(max = 64) Map<String, Object> checklistMetadados,
             @DecimalMin(value = "-90", message = "Latitude inválida.")
             @DecimalMax(value = "90", message = "Latitude inválida.") BigDecimal latitude,
             @DecimalMin(value = "-180", message = "Longitude inválida.")
             @DecimalMax(value = "180", message = "Longitude inválida.") BigDecimal longitude,
             boolean houveAvaria,
             @Size(max = 80, message = "O tipo de avaria deve ter até 80 caracteres.") String tipoAvaria,
-            String descricaoAvaria
+            @Size(max = 2000) String descricaoAvaria
     ) {}
 
     public record EvidenciaResponse(
@@ -94,6 +94,9 @@ public final class RastreabilidadeDtos {
             List<MarcoResponse> marcos,
             List<OcorrenciaDtos.OcorrenciaResponse> ocorrencias
     ) {}
+
+    public record VerificacaoEvidenciasResponse(int total, int integras, List<UUID> indisponiveis,
+                                               List<UUID> divergentes, Instant verificadoEm) {}
 
     public record PublicoRastreioResponse(
             String codigoQr,

@@ -1,11 +1,19 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 
 import '../models/etapas.dart';
 import '../models/movseg_models.dart';
 import '../services/api_client.dart';
+import '../services/arquivos_rascunho.dart';
+import '../theme/deepsea_theme.dart';
+import '../widgets/route_panel.dart';
 
 class NovoRegistroScreen extends StatefulWidget {
   final MovSegApiClient api;
@@ -35,22 +43,39 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
   final _checklist = <String, bool>{};
 
   bool? _houveAvaria;
-  Position? _posicao;
+  ({double latitude, double longitude, double accuracy})? _posicao;
   String? _erroGps;
   String? _erro;
   bool _localizando = false;
   bool _capturando = false;
   bool _enviando = false;
+  bool _restaurando = false;
+  bool _pendente = false;
+  String? _operacao;
+  Timer? _salvamento;
+  Future<void> _gravacao = Future.value();
 
   EtapaColeta? get _etapa => proximaEtapa(widget.timeline);
 
-  bool get _ocupado => _enviando || _capturando || _localizando;
+  bool get _ocupado => _enviando || _capturando || _localizando || _restaurando;
+  bool get _edicaoBloqueada => _ocupado || _pendente;
+  String? get _chaveRascunho => _etapa == null
+      ? null
+      : 'coleta_${widget.api.usuario?.id}_${widget.timeline.unidade.id}_${_etapa!.codigo}';
+
+  @override
+  void initState() {
+    super.initState();
+    _restaurar();
+  }
 
   bool _mesmoRegistro(String id, EtapaColeta? etapa) =>
       widget.timeline.unidade.id == id && _etapa == etapa;
 
   @override
   void dispose() {
+    _salvamento?.cancel();
+    if (!_restaurando) unawaited(_salvarSilenciosamente());
     _localCtrl.dispose();
     _obsCtrl.dispose();
     _tipoAvariaCtrl.dispose();
@@ -62,6 +87,7 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.timeline.unidade.id != widget.timeline.unidade.id ||
         proximaEtapa(oldWidget.timeline) != _etapa) {
+      _salvamento?.cancel();
       _localCtrl.clear();
       _obsCtrl.clear();
       _tipoAvariaCtrl.clear();
@@ -71,11 +97,14 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
       _posicao = null;
       _erroGps = null;
       _erro = null;
+      _operacao = null;
+      _pendente = false;
+      _restaurar();
     }
   }
 
   Future<void> _capturarGps() async {
-    if (_ocupado) return;
+    if (_edicaoBloqueada) return;
     final unidadeId = widget.timeline.unidade.id;
     final etapa = _etapa;
     setState(() {
@@ -103,7 +132,12 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
         ),
       );
       if (mounted && _mesmoRegistro(unidadeId, etapa)) {
-        setState(() => _posicao = posicao);
+        setState(() => _posicao = (
+              latitude: posicao.latitude,
+              longitude: posicao.longitude,
+              accuracy: posicao.accuracy,
+            ));
+        _agendarSalvamento();
       }
     } on _FalhaColeta catch (erro) {
       if (mounted && _mesmoRegistro(unidadeId, etapa)) {
@@ -120,45 +154,34 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
   }
 
   Future<void> _capturarMidia(ImageSource source, {required bool video}) async {
-    if (_ocupado || _evidencias.length >= _limiteArquivos) return;
+    if (_edicaoBloqueada || _evidencias.length >= _limiteArquivos) return;
     final unidadeId = widget.timeline.unidade.id;
     final etapa = _etapa;
+    final chave = _chaveRascunho;
     setState(() {
       _capturando = true;
       _erro = null;
     });
     try {
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          chave != null) {
+        await _salvar();
+        await MovSegApiClient.secureStorage
+            .write(key: 'captura_movseg', value: chave);
+      }
       final arquivo = video
           ? await _picker.pickVideo(
               source: source, maxDuration: const Duration(seconds: 45))
-          : await _picker.pickImage(source: source, imageQuality: 85);
+          : await _picker.pickImage(
+              source: source,
+              imageQuality: 85,
+              maxWidth: 3000,
+              maxHeight: 3000);
       if (arquivo == null || !mounted || !_mesmoRegistro(unidadeId, etapa)) {
         return;
       }
-      final totalAtual = _evidencias.fold<int>(
-          0, (total, evidencia) => total + evidencia.bytes.length);
-      final tamanho = await arquivo.length();
-      if (tamanho == 0 || tamanho > _capacidade - totalAtual) {
-        throw const _FalhaColeta(
-            'Escolha arquivos válidos com até 100 MB no total.');
-      }
-      final mimeType = _mimeType(arquivo);
-      if (mimeType == null ||
-          !mimeType.startsWith(video ? 'video/' : 'image/')) {
-        throw const _FalhaColeta(
-            'Formato de mídia indisponível. Use uma foto JPG, PNG ou um vídeo MP4.');
-      }
-      final bytes = await arquivo.readAsBytes();
-      if (!mounted || !_mesmoRegistro(unidadeId, etapa)) return;
-      final evidencia = EvidenciaLocalPayload(
-        bytes: bytes,
-        filename: arquivo.name,
-        mimeType: mimeType,
-        tipoEvidencia: '',
-        legenda: '',
-        sha256: sha256.convert(bytes).toString(),
-      );
-      setState(() => _evidencias.add(evidencia));
+      await _guardarMidia(arquivo, video: video, chave: chave);
     } on _FalhaColeta catch (erro) {
       if (mounted && _mesmoRegistro(unidadeId, etapa)) {
         _mostrarErro(erro.mensagem);
@@ -169,8 +192,164 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
             'Não foi possível abrir a mídia. Verifique as permissões e tente novamente.');
       }
     } finally {
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          chave != null) {
+        await MovSegApiClient.secureStorage
+            .delete(key: 'captura_movseg')
+            .catchError((_) {});
+      }
       if (mounted) setState(() => _capturando = false);
     }
+  }
+
+  Future<void> _guardarMidia(XFile arquivo,
+      {required bool video, required String? chave}) async {
+    final totalAtual = _evidencias.fold<int>(
+        0, (total, evidencia) => total + evidencia.tamanho);
+    final tamanho = await arquivo.length();
+    if (_evidencias.length >= _limiteArquivos ||
+        tamanho == 0 ||
+        tamanho > _capacidade - totalAtual) {
+      throw const _FalhaColeta(
+          'Escolha até 10 arquivos válidos, com até 100 MB no total.');
+    }
+    final mimeType = _mimeType(arquivo);
+    if (mimeType == null || !mimeType.startsWith(video ? 'video/' : 'image/')) {
+      throw const _FalhaColeta(
+          'Use uma foto JPG, PNG ou um vídeo MP4 compatível.');
+    }
+    final id = const Uuid().v4();
+    final hash = await sha256.bind(arquivo.openRead()).first;
+    final miniatura = !video && tamanho <= 2 * 1024 * 1024
+        ? await arquivo.readAsBytes()
+        : null;
+    final fluxo = await guardarArquivo(id, arquivo, tamanho);
+    if (!mounted || _chaveRascunho != chave) {
+      await apagarArquivo(id);
+      return;
+    }
+    setState(() => _evidencias.add(EvidenciaLocalPayload(
+          tamanho: tamanho,
+          abrir: fluxo,
+          miniatura: miniatura,
+          idLocal: id,
+          filename: arquivo.name,
+          mimeType: mimeType,
+          tipoEvidencia: '',
+          legenda: '',
+          sha256: hash.toString(),
+        )));
+    await _salvar();
+  }
+
+  Future<void> _restaurar() async {
+    final chave = _chaveRascunho;
+    if (kIsWeb || chave == null) return;
+    _restaurando = true;
+    try {
+      final raw = await MovSegApiClient.secureStorage.read(key: chave);
+      if (!mounted || _chaveRascunho != chave) return;
+      if (raw != null) {
+        final dados = jsonDecode(raw) as Map<String, dynamic>;
+        _localCtrl.text = dados['local'] as String;
+        _obsCtrl.text = dados['observacoes'] as String;
+        _tipoAvariaCtrl.text = dados['tipo'] as String;
+        _houveAvaria = dados['avaria'] as bool?;
+        _pendente = dados['pendente'] == true;
+        _operacao = dados['operacao'] as String?;
+        _checklist.addAll(Map<String, bool>.from(dados['checklist'] as Map));
+        final lat = (dados['lat'] as num?)?.toDouble();
+        final lon = (dados['lon'] as num?)?.toDouble();
+        if (lat != null && lon != null) {
+          _posicao = (
+            latitude: lat,
+            longitude: lon,
+            accuracy: (dados['accuracy'] as num).toDouble()
+          );
+        }
+        for (final midia in dados['midias'] as List) {
+          final id = midia['id'] as String;
+          final tamanho = midia['tamanho'] as int;
+          _evidencias.add(EvidenciaLocalPayload(
+            tamanho: tamanho,
+            idLocal: id,
+            abrir: () => lerArquivo(id, tamanho),
+            filename: midia['nome'] as String,
+            mimeType: midia['mime'] as String,
+            tipoEvidencia: '',
+            legenda: '',
+            sha256: midia['hash'] as String,
+          ));
+        }
+      }
+      if (defaultTargetPlatform == TargetPlatform.android &&
+          await MovSegApiClient.secureStorage.read(key: 'captura_movseg') ==
+              chave) {
+        final captura = await _picker.retrieveLostData();
+        for (final arquivo in captura.files ?? <XFile>[]) {
+          await _guardarMidia(arquivo,
+              video: _mimeType(arquivo)?.startsWith('video/') == true,
+              chave: chave);
+        }
+        await MovSegApiClient.secureStorage.delete(key: 'captura_movseg');
+      }
+    } catch (_) {
+      if (mounted && _chaveRascunho == chave) {
+        _erro = 'Não foi possível recuperar a coleta neste aparelho.';
+      }
+    } finally {
+      if (mounted && _chaveRascunho == chave) {
+        setState(() => _restaurando = false);
+      }
+    }
+  }
+
+  void _agendarSalvamento() {
+    _salvamento?.cancel();
+    _salvamento =
+        Timer(const Duration(milliseconds: 350), _salvarSilenciosamente);
+  }
+
+  Future<void> _salvarSilenciosamente() async {
+    try {
+      await _salvar();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _erro = 'Falha ao guardar a coleta neste aparelho.');
+      }
+    }
+  }
+
+  Future<void> _salvar() {
+    final chave = _chaveRascunho;
+    if (kIsWeb || chave == null) return Future.value();
+    final dados = jsonEncode({
+      'local': _localCtrl.text,
+      'observacoes': _obsCtrl.text,
+      'tipo': _tipoAvariaCtrl.text,
+      'avaria': _houveAvaria,
+      'checklist': _checklist,
+      'lat': _posicao?.latitude,
+      'lon': _posicao?.longitude,
+      'accuracy': _posicao?.accuracy,
+      'pendente': _pendente,
+      'operacao': _operacao,
+      'midias': _evidencias
+          .map((ev) => {
+                'id': ev.idLocal,
+                'tamanho': ev.tamanho,
+                'nome': ev.filename,
+                'mime': ev.mimeType,
+                'hash': ev.sha256,
+              })
+          .toList(),
+    });
+    return _gravacao =
+        _gravacao.then<void>((_) {}, onError: (Object _) {}).then(
+              (_) =>
+                  MovSegApiClient.secureStorage.write(key: chave, value: dados),
+            );
   }
 
   String? _mimeType(XFile arquivo) {
@@ -220,7 +399,8 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
     }
     final midia = evidencia.isVideo ? 'Vídeo' : 'Foto';
     return EvidenciaLocalPayload(
-      bytes: evidencia.bytes,
+      tamanho: evidencia.tamanho,
+      abrir: evidencia.abrir,
       filename: evidencia.filename,
       mimeType: evidencia.mimeType,
       tipoEvidencia: tipo,
@@ -236,6 +416,22 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
         .showSnackBar(SnackBar(content: Text(mensagem)));
   }
 
+  Future<void> _removerMidia(int indice) async {
+    final evidencia = _evidencias[indice];
+    setState(() => _evidencias.removeAt(indice));
+    try {
+      await _salvar();
+      if (evidencia.idLocal case final id?) await apagarArquivo(id);
+    } catch (_) {
+      if (mounted) _mostrarErro('Não foi possível atualizar o rascunho.');
+    }
+  }
+
+  void _atualizarFormulario(VoidCallback atualizar) {
+    setState(atualizar);
+    _agendarSalvamento();
+  }
+
   Future<void> _enviarMarco(EtapaColeta etapa) async {
     if (_ocupado || !etapa.permite(widget.api.usuario?.perfil)) return;
     if (_evidencias.isEmpty) {
@@ -244,6 +440,7 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
     }
     final houveAvaria = _houveAvaria;
     final unidadeId = widget.timeline.unidade.id;
+    final chave = _chaveRascunho;
     if (houveAvaria == null) {
       _mostrarErro('Informe a condição do móvel antes de enviar.');
       return;
@@ -257,9 +454,13 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
 
     setState(() {
       _enviando = true;
+      _pendente = true;
       _erro = null;
     });
+    _operacao ??= const Uuid().v4();
     try {
+      _salvamento?.cancel();
+      await _salvar();
       await widget.api.registrarMarcoComEvidencias(
         unidadeId: unidadeId,
         etapa: etapa.codigo,
@@ -279,8 +480,23 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
         evidencias: _evidencias
             .map((evidencia) => _classificar(evidencia, etapa))
             .toList(),
+        operacaoId: _operacao,
       );
       if (mounted && _mesmoRegistro(unidadeId, etapa)) {
+        final arquivos =
+            _evidencias.map((e) => e.idLocal).whereType<String>().toList();
+        setState(() {
+          _pendente = false;
+          _operacao = null;
+          _evidencias.clear();
+        });
+        if (!kIsWeb && chave != null) {
+          await MovSegApiClient.secureStorage.delete(key: chave);
+          for (final id in arquivos) {
+            await apagarArquivo(id);
+          }
+        }
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('${etapa.titulo} registrada com sucesso.')),
         );
@@ -288,7 +504,16 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
       }
     } catch (erro) {
       if (mounted && _mesmoRegistro(unidadeId, etapa)) {
-        _mostrarErro(erro.toString().replaceFirst('Exception: ', ''));
+        if (erro is MovSegApiError &&
+            [400, 413, 415, 422].contains(erro.status)) {
+          _pendente = false;
+          _operacao = null;
+          await _salvarSilenciosamente();
+        }
+        if (!mounted) return;
+        _mostrarErro(_pendente && !kIsWeb
+            ? 'Envio pendente. A coleta está guardada no aparelho. ${erro.toString()}'
+            : erro.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
       if (mounted) setState(() => _enviando = false);
@@ -364,22 +589,31 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
   Widget build(BuildContext context) {
     final etapa = _etapa;
     final tema = Theme.of(context);
-    final cabecalho = _PainelRegistro(
+    final cabecalho = RoutePanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(etapa == null ? 'Coleta concluída' : 'Próxima etapa',
-              style: tema.textTheme.labelLarge),
-          if (etapa != null)
-            Text(etapa.titulo,
-                style: tema.textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
-          Text(etapa == null
-              ? 'Todos os registros estão disponíveis no histórico.'
-              : etapa.permite(widget.api.usuario?.perfil)
-                  ? _orientacao(etapa)
-                  : 'Esta etapa deve ser registrada por ${_responsavel(etapa)}.'),
+          if (etapa != null) ...[
+            Text('Próxima etapa',
+                style: tema.textTheme.labelLarge
+                    ?.copyWith(color: DeepSeaColors.clay)),
+            const SizedBox(height: 4),
+          ],
+          Text(
+            etapa?.titulo ?? 'Coleta concluída',
+            style: tema.textTheme.headlineSmall
+                ?.copyWith(color: DeepSeaColors.accent),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            etapa == null
+                ? 'Todos os registros estão disponíveis no histórico.'
+                : etapa.permite(widget.api.usuario?.perfil)
+                    ? _orientacao(etapa)
+                    : 'Esta etapa deve ser registrada por ${_responsavel(etapa)}.',
+            style: tema.textTheme.bodyMedium
+                ?.copyWith(color: DeepSeaColors.secondaryContainer),
+          ),
         ],
       ),
     );
@@ -387,7 +621,8 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
       return ListView(padding: const EdgeInsets.all(16), children: [cabecalho]);
     }
 
-    final podeCapturar = !_ocupado && _evidencias.length < _limiteArquivos;
+    final podeCapturar =
+        !_edicaoBloqueada && _evidencias.length < _limiteArquivos;
     final String? pendencia;
     if (_evidencias.isEmpty) {
       pendencia = 'Adicione uma foto ou um vídeo para enviar.';
@@ -412,7 +647,20 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Evidência', style: tema.textTheme.titleMedium),
+                    Row(
+                      children: [
+                        const Icon(Icons.photo_library_outlined,
+                            size: 19, color: DeepSeaColors.copper),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text('Evidências',
+                              style: tema.textTheme.titleMedium),
+                        ),
+                        if (_evidencias.isNotEmpty)
+                          Text('${_evidencias.length} de $_limiteArquivos',
+                              style: tema.textTheme.bodySmall),
+                      ],
+                    ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
@@ -464,12 +712,14 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
                         contentPadding: EdgeInsets.zero,
                         leading: SizedBox.square(
                           dimension: 42,
-                          child: evidencia.isVideo
-                              ? const Icon(Icons.videocam_outlined)
+                          child: evidencia.miniatura == null
+                              ? Icon(evidencia.isVideo
+                                  ? Icons.videocam_outlined
+                                  : Icons.image_outlined)
                               : ClipRRect(
                                   borderRadius: BorderRadius.circular(6),
                                   child: Image.memory(
-                                    evidencia.bytes,
+                                    evidencia.miniatura!,
                                     fit: BoxFit.cover,
                                     cacheWidth: 128,
                                     errorBuilder: (_, __, ___) =>
@@ -481,10 +731,9 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
                             maxLines: 1, overflow: TextOverflow.ellipsis),
                         trailing: IconButton(
                           tooltip: 'Remover arquivo',
-                          onPressed: _ocupado
+                          onPressed: _edicaoBloqueada
                               ? null
-                              : () =>
-                                  setState(() => _evidencias.removeAt(indice)),
+                              : () => _removerMidia(indice),
                           icon: const Icon(Icons.close),
                         ),
                       ),
@@ -505,27 +754,29 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
                       valor: _houveAvaria,
                       positivo: 'Com avaria',
                       negativo: 'Sem avaria',
-                      onChanged: _ocupado
+                      onChanged: _edicaoBloqueada
                           ? null
-                          : (valor) => setState(() => _houveAvaria = valor),
+                          : (valor) =>
+                              _atualizarFormulario(() => _houveAvaria = valor),
                     ),
                     if (_houveAvaria == true) ...[
                       const SizedBox(height: 10),
                       TextField(
                         controller: _tipoAvariaCtrl,
-                        enabled: !_ocupado,
+                        enabled: !_edicaoBloqueada,
                         maxLength: 80,
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => _atualizarFormulario(() {}),
                         decoration: const InputDecoration(
                             labelText: 'Tipo de avaria',
                             hintText: 'Ex. quina amassada'),
                       ),
                       TextField(
                         controller: _obsCtrl,
-                        enabled: !_ocupado,
+                        enabled: !_edicaoBloqueada,
+                        maxLength: 2000,
                         minLines: 2,
                         maxLines: 4,
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => _atualizarFormulario(() {}),
                         decoration: const InputDecoration(
                             labelText: 'Descrição da avaria'),
                       ),
@@ -538,16 +789,24 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
             ],
           ),
         ),
-        Material(
-          color: tema.colorScheme.surface,
-          elevation: 2,
+        DecoratedBox(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: DeepSeaColors.border)),
+          ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (_erro != null)
-                  Text(_erro!, style: TextStyle(color: tema.colorScheme.error))
+                  Semantics(
+                      liveRegion: true,
+                      child: Text(_erro!,
+                          style: TextStyle(color: tema.colorScheme.error)))
+                else if (_pendente)
+                  const Text(
+                      'Envio pendente. A coleta está guardada neste aparelho.')
                 else if (pendencia != null)
                   Text(pendencia, style: tema.textTheme.bodySmall),
                 const SizedBox(height: 4),
@@ -563,7 +822,11 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
                           dimension: 16,
                           child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.cloud_upload_outlined),
-                  label: Text(_enviando ? 'Enviando…' : 'Enviar registro'),
+                  label: Text(_enviando
+                      ? 'Enviando…'
+                      : _pendente
+                          ? 'Tentar envio novamente'
+                          : 'Enviar registro'),
                 ),
               ],
             ),
@@ -589,30 +852,34 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
               valor: _checklist[item.key],
               positivo: 'Conforme',
               negativo: 'Divergente',
-              onChanged: _ocupado
+              onChanged: _edicaoBloqueada
                   ? null
-                  : (valor) => setState(() => _checklist[item.key] = valor),
+                  : (valor) =>
+                      _atualizarFormulario(() => _checklist[item.key] = valor),
             ),
             const SizedBox(height: 8),
           ],
           if (_houveAvaria != true) ...[
             TextField(
               controller: _obsCtrl,
-              enabled: !_ocupado,
+              enabled: !_edicaoBloqueada,
+              maxLength: 2000,
               maxLines: 3,
+              onChanged: (_) => _agendarSalvamento(),
               decoration: const InputDecoration(labelText: 'Observações'),
             ),
             const SizedBox(height: 10),
           ],
           TextField(
             controller: _localCtrl,
-            enabled: !_ocupado,
+            enabled: !_edicaoBloqueada,
             maxLength: 200,
+            onChanged: (_) => _agendarSalvamento(),
             decoration: const InputDecoration(labelText: 'Local da vistoria'),
           ),
           if (etapa.emCampo) ...[
             OutlinedButton.icon(
-              onPressed: _ocupado ? null : _capturarGps,
+              onPressed: _edicaoBloqueada ? null : _capturarGps,
               icon: const Icon(Icons.my_location),
               label: Text(_localizando
                   ? 'Localizando…'

@@ -39,9 +39,7 @@ public class OcorrenciaAvariaService {
 
     @Transactional(readOnly = true)
     public List<OcorrenciaDtos.OcorrenciaResponse> listar(StatusOcorrencia status) {
-        List<OcorrenciaAvaria> lista = (status == null)
-                ? ocorrenciaRepository.findAllByOrderByAbertoEmDesc()
-                : ocorrenciaRepository.findByStatusChamadoOrderByAbertoEmDesc(status);
+        var lista = ocorrenciaRepository.listarComEscopo(status, EscopoUnidades.filtro(EscopoUnidades.usuarioAtual()));
         return lista.stream().map(OcorrenciaAvariaService::toDto).toList();
     }
 
@@ -49,6 +47,7 @@ public class OcorrenciaAvariaService {
     public OcorrenciaDtos.OcorrenciaResponse criar(OcorrenciaDtos.CriarOcorrenciaRequest req) {
         UnidadeMovel u = unidadeRepository.buscarParaAtualizacao(req.unidadeMovelId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Unidade não encontrada."));
+        EscopoUnidades.exigir(u, EscopoUnidades.usuarioAtual());
         MarcoRastreabilidade m = marcoRepository.findById(req.marcoDeteccaoId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Marco de detecção não encontrado."));
         if (!m.getUnidadeMovel().getId().equals(u.getId())) {
@@ -77,6 +76,12 @@ public class OcorrenciaAvariaService {
     ) {
         OcorrenciaAvaria oc = ocorrenciaRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Ocorrência não encontrada."));
+        EscopoUnidades.exigir(oc.getUnidadeMovel(), analista);
+        if (oc.getStatusChamado() == StatusOcorrencia.GARANTIA_APROVADA
+                || oc.getStatusChamado() == StatusOcorrencia.IMPROCEDENTE
+                || req.statusChamado() == StatusOcorrencia.ABERTO) {
+            throw new ApiException(HttpStatus.CONFLICT, "O parecer não permite reabrir ou sobrescrever uma ocorrência encerrada.");
+        }
 
         oc.setStatusChamado(req.statusChamado());
         oc.setEtapaResponsavelApurada(req.etapaResponsavelApurada());

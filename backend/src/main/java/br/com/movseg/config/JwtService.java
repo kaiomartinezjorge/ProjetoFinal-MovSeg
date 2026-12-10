@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Date;
+import java.util.UUID;
 
 @Service
 public class JwtService {
@@ -21,7 +22,7 @@ public class JwtService {
 
     public JwtService(
             @Value("${movseg.jwt.secret}") String secret,
-            @Value("${movseg.jwt.expiration-ms:86400000}") long expirationMs
+            @Value("${movseg.jwt.expiration-ms:900000}") long expirationMs
     ) {
         this.key = secret.isBlank() ? Jwts.SIG.HS256.key().build() : deriveKey(secret);
         this.expirationMs = expirationMs;
@@ -37,14 +38,13 @@ public class JwtService {
         }
     }
 
-    public String gerarToken(Usuario usuario) {
+    public String gerarToken(Usuario usuario, UUID sessao) {
         Date agora = new Date();
         Date expira = new Date(agora.getTime() + expirationMs);
         return Jwts.builder()
-                .subject(usuario.getEmail())
-                .claim("uid", usuario.getId().toString())
-                .claim("perfil", usuario.getPerfil().name())
-                .claim("matricula", usuario.getMatriculaOuClientId())
+                .subject(usuario.getId().toString())
+                .id(sessao.toString())
+                .issuer("movseg")
                 .issuedAt(agora)
                 .expiration(expira)
                 .signWith(key)
@@ -54,12 +54,10 @@ public class JwtService {
     public Claims extrairClaims(String token) {
         return Jwts.parser()
                 .verifyWith(key)
+                .requireIssuer("movseg")
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
     }
 
-    public String extrairSubject(String token) {
-        return extrairClaims(token).getSubject();
-    }
 }

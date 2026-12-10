@@ -1,3 +1,6 @@
+import 'dart:developer' as developer;
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
@@ -5,6 +8,21 @@ import 'services/api_client.dart';
 import 'theme/deepsea_theme.dart';
 
 void main() {
+  FlutterError.onError = (details) {
+    developer.log('Falha de interface',
+        name: 'movseg',
+        level: 1000,
+        error: details.exception.runtimeType,
+        stackTrace: details.stack);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    developer.log('Falha inesperada',
+        name: 'movseg',
+        level: 1000,
+        error: error.runtimeType,
+        stackTrace: stack);
+    return true;
+  };
   runApp(const MovSegApp());
 }
 
@@ -22,12 +40,18 @@ class _MovSegAppState extends State<MovSegApp> {
   @override
   void initState() {
     super.initState();
+    _api.onSessaoExpirada = () {
+      if (mounted) setState(() {});
+    };
     _init();
   }
 
   Future<void> _init() async {
-    await _api.carregarSessao();
-    if (mounted) setState(() => _ready = true);
+    try {
+      await _api.carregarSessao();
+    } finally {
+      if (mounted) setState(() => _ready = true);
+    }
   }
 
   @override

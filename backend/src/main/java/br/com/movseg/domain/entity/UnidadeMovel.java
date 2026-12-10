@@ -4,6 +4,8 @@ import br.com.movseg.domain.enums.StatusUnidade;
 import jakarta.persistence.*;
 
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -49,6 +51,11 @@ public class UnidadeMovel {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @ElementCollection
+    @CollectionTable(name = "unidade_acesso", joinColumns = @JoinColumn(name = "unidade_id"))
+    @Column(name = "usuario_id", nullable = false)
+    private Set<UUID> usuariosAutorizados = new HashSet<>();
+
     @PrePersist
     void prePersist() {
         if (createdAt == null) createdAt = Instant.now();
@@ -78,4 +85,5 @@ public class UnidadeMovel {
     public void setStatusAtual(StatusUnidade statusAtual) { this.statusAtual = statusAtual; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public Set<UUID> getUsuariosAutorizados() { return usuariosAutorizados; }
 }

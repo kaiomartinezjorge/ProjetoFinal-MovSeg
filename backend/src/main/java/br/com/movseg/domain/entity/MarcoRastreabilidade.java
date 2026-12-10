@@ -34,6 +34,19 @@ public class MarcoRastreabilidade {
     @Column(nullable = false, length = 40, updatable = false)
     private ResultadoMarco resultado;
 
+    @Column(name = "operacao_id", updatable = false)
+    private UUID operacaoId;
+
+    @Column(name = "operacao_hash", length = 64, updatable = false)
+    private String operacaoHash;
+
+    public String getOperacaoHash() { return operacaoHash; }
+
+    public void definirOperacao(UUID id, String hash) {
+        operacaoId = id;
+        operacaoHash = hash;
+    }
+
     @Column(name = "local_descricao", length = 200, updatable = false)
     private String localDescricao;
 

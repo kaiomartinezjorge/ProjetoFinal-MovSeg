@@ -4,6 +4,8 @@ import br.com.movseg.domain.entity.UnidadeMovel;
 import br.com.movseg.domain.enums.EtapaRastreabilidade;
 import br.com.movseg.domain.enums.StatusUnidade;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -23,11 +25,12 @@ public interface UnidadeMovelRepository extends JpaRepository<UnidadeMovel, UUID
 
     @Query("""
         SELECT u FROM UnidadeMovel u
-        WHERE LOWER(u.loteFabricacao) = LOWER(:termo)
-           OR LOWER(u.ordemProducao) = LOWER(:termo)
+        WHERE (LOWER(u.loteFabricacao) = LOWER(:termo) OR LOWER(u.ordemProducao) = LOWER(:termo))
+          AND (:usuarioId IS NULL OR :usuarioId MEMBER OF u.usuariosAutorizados)
         """)
-    List<UnidadeMovel> buscarPorLoteOuOrdem(@Param("termo") String termo);
+    List<UnidadeMovel> buscarPorLoteOuOrdem(@Param("termo") String termo, @Param("usuarioId") UUID usuarioId, Pageable pagina);
 
+    @EntityGraph(attributePaths = "produto")
     @Query("""
         SELECT u FROM UnidadeMovel u
         WHERE (:busca IS NULL OR :busca = ''
@@ -37,9 +40,11 @@ public interface UnidadeMovelRepository extends JpaRepository<UnidadeMovel, UUID
                OR LOWER(u.ordemProducao) LIKE LOWER(CONCAT('%', :busca, '%'))
                OR LOWER(u.produto.nome) LIKE LOWER(CONCAT('%', :busca, '%')))
           AND (:status IS NULL OR u.statusAtual = :status)
-        ORDER BY u.createdAt DESC
+          AND (:usuarioId IS NULL OR :usuarioId MEMBER OF u.usuariosAutorizados)
+        ORDER BY u.createdAt DESC, u.id DESC
         """)
-    List<UnidadeMovel> filtrar(@Param("busca") String busca, @Param("status") StatusUnidade status);
+    List<UnidadeMovel> filtrar(@Param("busca") String busca, @Param("status") StatusUnidade status,
+                             @Param("usuarioId") UUID usuarioId, Pageable pagina);
 
     @Query("""
         SELECT COUNT(u) FROM UnidadeMovel u
@@ -50,4 +55,16 @@ public interface UnidadeMovelRepository extends JpaRepository<UnidadeMovel, UUID
     long contarEntregas(@Param("status") StatusUnidade status, @Param("etapa") EtapaRastreabilidade etapa);
 
     long countByStatusAtual(StatusUnidade statusAtual);
+
+    interface ContagemGrupo {
+        String getNome();
+        long getTotal();
+    }
+
+    @Query("""
+        SELECT CASE WHEN u.transportadora IS NULL OR TRIM(u.transportadora) = ''
+            THEN 'Não informada' ELSE TRIM(u.transportadora) END AS nome, COUNT(u) AS total
+        FROM UnidadeMovel u GROUP BY 1 ORDER BY 2 DESC, 1
+        """)
+    List<ContagemGrupo> contarPorTransportadora(Pageable pagina);
 }

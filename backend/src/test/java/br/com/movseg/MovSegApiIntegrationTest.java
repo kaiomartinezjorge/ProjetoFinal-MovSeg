@@ -6,16 +6,19 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -25,6 +28,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class MovSegApiIntegrationTest {
 
+    @DynamicPropertySource
+    static void bancoDeTeste(DynamicPropertyRegistry propriedades) {
+        String url = System.getenv("MOVSEG_TEST_POSTGRES_URL");
+        if (url == null || url.isBlank()) return;
+        propriedades.add("spring.datasource.url", () -> url);
+        propriedades.add("spring.datasource.username", () -> System.getenv("MOVSEG_TEST_POSTGRES_USER"));
+        propriedades.add("spring.datasource.password", () -> System.getenv("MOVSEG_TEST_POSTGRES_PASSWORD"));
+        propriedades.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        propriedades.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        propriedades.add("spring.jpa.properties.hibernate.dialect", () -> "org.hibernate.dialect.PostgreSQLDialect");
+        propriedades.add("spring.flyway.enabled", () -> true);
+    }
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -32,6 +48,10 @@ class MovSegApiIntegrationTest {
     private ObjectMapper objectMapper;
 
     private String login(String email, String senha) throws Exception {
+        return iniciarSessao(email, senha).get("token").asText();
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode iniciarSessao(String email, String senha) throws Exception {
         String body = objectMapper.writeValueAsString(
                 java.util.Map.of("login", email, "senha", senha));
         String resp = mockMvc.perform(post("/api/v1/auth/login")
@@ -39,7 +59,47 @@ class MovSegApiIntegrationTest {
                         .content(body))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(resp).get("token").asText();
+        return objectMapper.readTree(resp);
+    }
+
+    @Test
+    @Order(4)
+    void deveConcederERevogarAcessoEEncerrarSessao() throws Exception {
+        String admin = "Bearer " + login("admin@movseg.com.br", "MovSeg@2026");
+        var conta = objectMapper.readTree(mockMvc.perform(post("/api/v1/auth/usuarios")
+                .header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("nome", "Conta de QA",
+                        "email", "qa-campo@example.test", "matriculaOuClientId", "QA-CAMPO",
+                        "senha", "Acesso-teste-9012", "perfil", "ENTREGADOR"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var sessao = iniciarSessao("qa-campo@example.test", "Acesso-teste-9012");
+        String acesso = "Bearer " + sessao.get("token").asText();
+        String refresh = objectMapper.writeValueAsString(Map.of("refreshToken", sessao.get("refreshToken").asText()));
+        var timeline = objectMapper.readTree(mockMvc.perform(get("/api/v1/unidades/codigo/MOV-SEC-8893-XP")
+                .header("Authorization", admin)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        var unidade = timeline.path("unidade").path("id").asText();
+        var evidencia = timeline.path("marcos").get(0).path("evidencias").get(0).path("urlConteudo").asText();
+        var vinculo = "/api/v1/unidades/" + unidade + "/acessos/" + conta.get("id").asText();
+        mockMvc.perform(get("/api/v1/unidades").header("Authorization", acesso))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/v1/unidades/" + unidade + "/timeline").header("Authorization", acesso))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(evidencia).header("Authorization", acesso)).andExpect(status().isNotFound());
+        mockMvc.perform(put(vinculo).header("Authorization", admin)).andExpect(status().isNoContent());
+        mockMvc.perform(get(evidencia).header("Authorization", acesso)).andExpect(status().isOk());
+        mockMvc.perform(delete(vinculo).header("Authorization", admin)).andExpect(status().isNoContent());
+        mockMvc.perform(get(evidencia).header("Authorization", acesso)).andExpect(status().isNotFound());
+
+        var renovada = objectMapper.readTree(mockMvc.perform(post("/api/v1/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON).content(refresh)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        mockMvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON).content(refresh))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/logout").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", renovada.get("refreshToken").asText()))))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/auth/me").header("Authorization", acesso)).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -72,6 +132,7 @@ class MovSegApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalUnidades").value(2))
                 .andExpect(jsonPath("$.unidadesEntregues").value(0))
+                .andExpect(jsonPath("$.avariasPorOrigem[0].chave").value("SEM_PARECER"))
                 .andExpect(jsonPath("$.avariasPorCliente[0].total").value(1))
                 .andExpect(jsonPath("$.avariasPorTransportadora[0].chave").value("Expresso Mantiqueira"));
 
@@ -85,7 +146,12 @@ class MovSegApiIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        String unidadeId = objectMapper.readTree(timelineJson).get("unidade").get("id").asText();
+        var timeline = objectMapper.readTree(timelineJson);
+        String unidadeId = timeline.get("unidade").get("id").asText();
+        String urlIlustracaoDemo = timeline.at("/marcos/0/evidencias/0/urlConteudo").asText();
+        mockMvc.perform(get(urlIlustracaoDemo).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("CNC &amp; Minifix")));
 
         // Admin não pode registrar etapa de RECEBIMENTO (exclusivo de Entregador via mobile)
         String payloadRecebimento = """
@@ -114,10 +180,16 @@ class MovSegApiIntegrationTest {
         MockMultipartFile dados = new MockMultipartFile(
                 "dados", "", MediaType.APPLICATION_JSON_VALUE,
                 payloadRecebimento.getBytes(StandardCharsets.UTF_8));
-        MockMultipartFile foto = new MockMultipartFile(
-                "arquivos", "entrega.jpg", "image/jpeg", "fake-jpeg-bytes".getBytes(StandardCharsets.UTF_8));
+        var bytesImagem = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "jpeg", bytesImagem);
+        MockMultipartFile foto = new MockMultipartFile("arquivos", "entrega.jpg", "image/jpeg", bytesImagem.toByteArray());
+        byte[] bytesVideo;
+        try (var origem = getClass().getResourceAsStream("/evidencias/vistoria.mp4")) {
+            bytesVideo = java.util.Objects.requireNonNull(origem).readAllBytes();
+        }
         MockMultipartFile video = new MockMultipartFile(
-                "arquivos", "vistoria.mp4", "video/mp4", "fake-mp4-bytes".getBytes(StandardCharsets.UTF_8));
+                "arquivos", "vistoria.mp4", "video/mp4", bytesVideo);
         MockMultipartFile posEntrega = new MockMultipartFile("dados", "", MediaType.APPLICATION_JSON_VALUE,
                 payloadRecebimento.replace("RECEBIMENTO", "POS_ENTREGA").getBytes(StandardCharsets.UTF_8));
 
@@ -126,17 +198,33 @@ class MovSegApiIntegrationTest {
                         .header("Authorization", "Bearer " + entregadorToken))
                 .andExpect(status().isConflict());
 
+        mockMvc.perform(multipart("/api/v1/unidades/" + unidadeId + "/marcos-com-evidencias")
+                        .file(dados).file(new MockMultipartFile("arquivos", "invalido.jpg", "image/jpeg", new byte[]{0, 1}))
+                        .header("Authorization", "Bearer " + entregadorToken))
+                .andExpect(status().isUnsupportedMediaType());
+
+        String operacao = java.util.UUID.randomUUID().toString();
         String registro = mockMvc.perform(multipart("/api/v1/unidades/" + unidadeId + "/marcos-com-evidencias")
                         .file(dados)
                         .file(foto)
                         .file(video)
                         .param("tipos", "FOTO_ENTREGA", "VIDEO_ENTREGA")
                         .param("legendas", "Foto na residência", "Vídeo vistoria final")
+                        .header("Idempotency-Key", operacao)
                         .header("Authorization", "Bearer " + entregadorToken))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.etapa").value("RECEBIMENTO"))
                 .andExpect(jsonPath("$.evidencias.length()").value(2))
                 .andReturn().getResponse().getContentAsString();
+
+        mockMvc.perform(multipart("/api/v1/unidades/" + unidadeId + "/marcos-com-evidencias")
+                        .file(dados).file(foto).file(video)
+                        .param("tipos", "FOTO_ENTREGA", "VIDEO_ENTREGA")
+                        .param("legendas", "Foto na residência", "Vídeo vistoria final")
+                        .header("Idempotency-Key", operacao)
+                        .header("Authorization", "Bearer " + entregadorToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(objectMapper.readTree(registro).get("id").asText()));
 
         String urlFoto = objectMapper.readTree(registro).get("evidencias").get(0).get("urlConteudo").asText();
         mockMvc.perform(get(urlFoto)).andExpect(status().is4xxClientError());
