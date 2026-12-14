@@ -4,6 +4,7 @@ import br.com.movseg.exception.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -94,19 +95,12 @@ public class StorageService {
         }
     }
 
-    public ArquivoArmazenado armazenarBytesSinteticos(String storageKey, byte[] bytes, String mimeType) {
-        try {
-            String sha256 = cryptoService.calcularSha256Hex(bytes);
-            Path target = rootDir.resolve(storageKey).normalize();
-            Files.createDirectories(target.getParent());
-            Files.write(target, bytes);
-            return new ArquivoArmazenado(storageKey, sha256, bytes.length, mimeType);
-        } catch (IOException e) {
-            throw new IllegalStateException("Erro ao gravar evidência inicial", e);
-        }
-    }
-
     public Resource carregar(String storageKey) {
+        if (storageKey.startsWith("tcc/")) {
+            var ilustracao = IlustracaoDemo.buscar(storageKey)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Ilustração não encontrada."));
+            return new ByteArrayResource(ilustracao.conteudo());
+        }
         try {
             Path file = rootDir.resolve(storageKey).normalize();
             if (!file.startsWith(rootDir) || !Files.exists(file)) {

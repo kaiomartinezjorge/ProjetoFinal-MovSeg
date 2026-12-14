@@ -7,6 +7,7 @@ import br.com.movseg.service.AuthService;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +17,7 @@ import java.nio.file.Path;
 
 @Component
 @Profile("prod")
+@Order(0)
 final class PublicacaoConfig implements ApplicationRunner {
     private final Environment ambiente;
     private final UsuarioRepository usuarios;

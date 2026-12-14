@@ -38,7 +38,7 @@ ProjetoFinal-MovSeg/
 
 O [Blueprint](render.yaml) cria a API `movseg-api` e o banco `movseg-db`. O serviço Web já publicado continua separado.
 
-**Use apenas dados de teste.** No [plano gratuito do Render](https://render.com/docs/free), o banco expira após 30 dias. Reiniciar, suspender ou republicar a API apaga as mídias locais. Os marcos no PostgreSQL podem continuar apontando para arquivos que desapareceram. Para uso permanente, providencie armazenamento persistente, banco sem expiração e backups antes de receber dados reais.
+**Use apenas dados de teste.** No [plano gratuito do Render](https://render.com/docs/free), o banco expira após 30 dias. As 11 ilustrações dos exemplos fazem parte da API. Fotos e vídeos enviados pelos usuários ficam no disco temporário e podem desaparecer ao suspender, reiniciar ou republicar o serviço. Para uso permanente, providencie armazenamento persistente, banco sem expiração e backups antes de receber dados reais.
 
 1. No [painel do Render](https://dashboard.render.com/), abra **New → Blueprint**. Selecione o repositório do MovSeg, branch `main` e arquivo `render.yaml` na raiz do repositório.
 2. Em `ADMIN_BOOTSTRAP_EMAIL` informe o e-mail do administrador. Em `ADMIN_BOOTSTRAP_PASSWORD` defina uma senha exclusiva de pelo menos 12 caracteres e no máximo 72 bytes. Guarde-a em um gerenciador de senhas. Use apenas o painel para informar os valores.
@@ -46,7 +46,14 @@ O [Blueprint](render.yaml) cria a API `movseg-api` e o banco `movseg-db`. O serv
 4. Abra o serviço `movseg-api`. Quando estiver **Live**, copie sua URL pública HTTPS. Acesse `/actuator/health/readiness` nessa URL e confira se o estado é `UP`.
 5. Preencha o ambiente do portal conforme a tabela abaixo. Após o primeiro login, remova `ADMIN_BOOTSTRAP_EMAIL` e `ADMIN_BOOTSTRAP_PASSWORD` do ambiente da **API** e selecione **Save and deploy**. O usuário continua no banco. Teste o acesso outra vez.
 
-O perfil `prod` começa com o administrador e sem registros de demonstração. As etiquetas e contas da base local não são importadas. Se criar registros de teste, faça isso depois de retirar as variáveis iniciais, pois o novo deploy reinicia o serviço.
+#### Dados fictícios para a apresentação
+
+O Blueprint do TCC ativa `MOVSEG_TCC_ENABLED=true` e mantém `MOVSEG_DEMO_ENABLED=false`. Depois de provisionar o administrador, a API insere os exemplos em uma única transação somente se existir apenas a conta ativa `ADMIN-INICIAL` e não houver produtos ou unidades cadastrados. Reiniciar o serviço preserva os registros e as senhas. Para outro ambiente, desative `MOVSEG_TCC_ENABLED` antes da primeira inicialização. Desativar a carga depois não apaga registros.
+
+- No portal, use a conta de administrador provisionada no Render. No app, use `entregador@movseg.com.br` e o valor gerado pelo Render em `MOVSEG_TCC_ENTREGADOR_PASSWORD` no primeiro cadastro. Guarde a senha em local privado. Para alterá-la depois, use a operação administrativa de troca de senha.
+- A equipe de fábrica e a inspetora aparecem como autores históricos com login desativado. A senha pública de demonstração local permanece bloqueada no perfil `prod`.
+- Confira `/rastreio/MOV-SEC-5520-RK` para o rack com avaria no recebimento e `/rastreio/MOV-SEC-8893-XP` para o roupeiro em trânsito. Em **Auditoria**, a verificação inicial deve mostrar respectivamente seis e cinco arquivos íntegros.
+- Se o Blueprint já existir, sincronize a revisão de `render.yaml` antes de conferir a carga. Não apague uma base existente para repetir a apresentação.
 
 ### Portal no Render
 

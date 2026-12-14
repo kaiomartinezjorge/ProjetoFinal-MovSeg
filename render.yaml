@@ -21,6 +21,10 @@ services:
         value: prod
       - key: MOVSEG_DEMO_ENABLED
         value: "false"
+      - key: MOVSEG_TCC_ENABLED
+        value: "true"
+      - key: MOVSEG_TCC_ENTREGADOR_PASSWORD
+        generateValue: true
       - key: JWT_SECRET
         generateValue: true
       - key: RENDER_POSTGRES_URL
