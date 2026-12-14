@@ -34,6 +34,20 @@ ProjetoFinal-MovSeg/
 └── README.md           # Documentação técnica e guia operacional
 ```
 
+### API e PostgreSQL no Render para o TCC
+
+O [Blueprint](render.yaml) cria a API `movseg-api` e o banco `movseg-db`. O serviço Web já publicado continua separado.
+
+**Use apenas dados de teste.** No [plano gratuito do Render](https://render.com/docs/free), o banco expira após 30 dias. Reiniciar, suspender ou republicar a API apaga as mídias locais. Os marcos no PostgreSQL podem continuar apontando para arquivos que desapareceram. Para uso permanente, providencie armazenamento persistente, banco sem expiração e backups antes de receber dados reais.
+
+1. No [painel do Render](https://dashboard.render.com/), abra **New → Blueprint**. Selecione o repositório do MovSeg, branch `main` e arquivo `render.yaml` na raiz do repositório.
+2. Em `ADMIN_BOOTSTRAP_EMAIL` informe o e-mail do administrador. Em `ADMIN_BOOTSTRAP_PASSWORD` defina uma senha exclusiva de pelo menos 12 caracteres e no máximo 72 bytes. Guarde-a em um gerenciador de senhas. Use apenas o painel para informar os valores.
+3. Confira se aparecem somente a API e o banco em plano **Free**. Escolha **Deploy Blueprint**. O Render fornece a conexão interna, as credenciais do banco e a chave JWT. O Flyway aplica o esquema ao iniciar.
+4. Abra o serviço `movseg-api`. Quando estiver **Live**, copie sua URL pública HTTPS. Acesse `/actuator/health/readiness` nessa URL e confira se o estado é `UP`.
+5. Preencha o ambiente do portal conforme a tabela abaixo. Após o primeiro login, remova `ADMIN_BOOTSTRAP_EMAIL` e `ADMIN_BOOTSTRAP_PASSWORD` do ambiente da **API** e selecione **Save and deploy**. O usuário continua no banco. Teste o acesso outra vez.
+
+O perfil `prod` começa com o administrador e sem registros de demonstração. As etiquetas e contas da base local não são importadas. Se criar registros de teste, faça isso depois de retirar as variáveis iniciais, pois o novo deploy reinicia o serviço.
+
 ### Portal no Render
 
 Use um [Web Service Node.js](https://render.com/docs/deploy-nextjs-app). O portal executa rotas de API e o proxy de sessão no servidor. A API Spring Boot precisa de uma implantação separada para o login e o rastreio funcionarem.
@@ -50,7 +64,7 @@ Em **Environment**, configure os valores antes do build.
 | Variável | Valor esperado |
 | --- | --- |
 | `MOVSEG_RELEASE` | `true` |
-| `MOVSEG_WEB_ORIGIN` | Origem HTTPS exata usada no navegador, como `https://seu-portal.onrender.com` |
+| `MOVSEG_WEB_ORIGIN` | Origem HTTPS exata usada no navegador, como `https://projetofinal-movseg.onrender.com` |
 | `MOVSEG_API_URL` | Origem HTTPS da API Java, como `https://sua-api.onrender.com` |
 | `MOVSEG_CONTROLADOR` | Nome de quem responde pelo tratamento de dados |
 | `MOVSEG_PRIVACIDADE_EMAIL` | E-mail válido para solicitações de privacidade |
@@ -58,7 +72,7 @@ Em **Environment**, configure os valores antes do build.
 
 Substitua os exemplos pelos endereços reais. Use as duas origens sem barra final, caminho ou `/api/v1`. Deixe `MOVSEG_LOCAL_HTTP` desativada. O Next.js usa a porta `PORT` fornecida pelo Render.
 
-Ao migrar de Yarn para npm, execute **Manual Deploy → Clear build cache & deploy**. Confira se o log contém `next build` antes de `next start`. Se aparecer HTTP 503 com “Configuração de publicação incompleta”, confira as variáveis acima em `web/src/lib/publicacao.ts`. Teste a tela de login e a consulta de uma etiqueta de teste para verificar a comunicação com a API.
+Escolha **Save, rebuild, and deploy**. Ao migrar de Yarn para npm, use **Manual Deploy → Clear build cache & deploy**. Confira se o log contém `next build` antes de `next start`. Se aparecer HTTP 503 com “Configuração de publicação incompleta”, procure `[MovSeg]` nos logs de inicialização do portal. A mensagem informa quais campos corrigir sem registrar seus valores. Teste a tela de login e a consulta de uma etiqueta de teste para verificar a comunicação com a API.
 
 ### Pilha Tecnológica
 - **Backend (`backend/`):** Java 21 + **Spring Boot 4.1** (Spring Web, Spring Data JPA, Spring Security + JWT, Bean Validation, Flyway, Springdoc OpenAPI).

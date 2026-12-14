@@ -1,0 +1,48 @@
+# Para o TCC. O portal web existente permanece fora deste Blueprint.
+databases:
+  - name: movseg-db
+    plan: free
+    region: virginia
+    postgresMajorVersion: "16"
+    databaseName: movseg
+    user: movseg_app
+    ipAllowList: []
+
+services:
+  - type: web
+    name: movseg-api
+    runtime: docker
+    rootDir: backend
+    region: virginia
+    plan: free
+    healthCheckPath: /actuator/health/readiness
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: MOVSEG_DEMO_ENABLED
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: RENDER_POSTGRES_URL
+        fromDatabase:
+          name: movseg-db
+          property: connectionString
+      - key: DB_USER
+        fromDatabase:
+          name: movseg-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: movseg-db
+          property: password
+      - key: ADMIN_BOOTSTRAP_EMAIL
+        sync: false
+      - key: ADMIN_BOOTSTRAP_PASSWORD
+        sync: false
+      # O armazenamento local do plano gratuito é temporário.
+      - key: STORAGE_DIR
+        value: /tmp/movseg/evidencias
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "4"
+      - key: SERVER_TOMCAT_THREADS_MAX
+        value: "20"
