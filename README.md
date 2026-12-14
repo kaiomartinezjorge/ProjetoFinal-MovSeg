@@ -34,6 +34,32 @@ ProjetoFinal-MovSeg/
 └── README.md           # Documentação técnica e guia operacional
 ```
 
+### Portal no Render
+
+Use um [Web Service Node.js](https://render.com/docs/deploy-nextjs-app). O portal executa rotas de API e o proxy de sessão no servidor. A API Spring Boot precisa de uma implantação separada para o login e o rastreio funcionarem.
+
+| Campo | Valor |
+| --- | --- |
+| Root Directory | `web` |
+| Build Command | `npm ci --include=dev && npm run build` |
+| Start Command | `npm start` |
+| Health Check Path | `/login` |
+
+Em **Environment**, configure os valores antes do build.
+
+| Variável | Valor esperado |
+| --- | --- |
+| `MOVSEG_RELEASE` | `true` |
+| `MOVSEG_WEB_ORIGIN` | Origem HTTPS exata usada no navegador, como `https://seu-portal.onrender.com` |
+| `MOVSEG_API_URL` | Origem HTTPS da API Java, como `https://sua-api.onrender.com` |
+| `MOVSEG_CONTROLADOR` | Nome de quem responde pelo tratamento de dados |
+| `MOVSEG_PRIVACIDADE_EMAIL` | E-mail válido para solicitações de privacidade |
+| `MOVSEG_RETENCAO_TEXTO` | Descrição da regra de retenção adotada |
+
+Substitua os exemplos pelos endereços reais. Use as duas origens sem barra final, caminho ou `/api/v1`. Deixe `MOVSEG_LOCAL_HTTP` desativada. O Next.js usa a porta `PORT` fornecida pelo Render.
+
+Ao migrar de Yarn para npm, execute **Manual Deploy → Clear build cache & deploy**. Confira se o log contém `next build` antes de `next start`. Se aparecer HTTP 503 com “Configuração de publicação incompleta”, confira as variáveis acima em `web/src/lib/publicacao.ts`. Teste a tela de login e a consulta de uma etiqueta de teste para verificar a comunicação com a API.
+
 ### Pilha Tecnológica
 - **Backend (`backend/`):** Java 21 + **Spring Boot 4.1** (Spring Web, Spring Data JPA, Spring Security + JWT, Bean Validation, Flyway, Springdoc OpenAPI).
 - **Banco de Dados:** **PostgreSQL** com colunas `JSONB` para especificações técnicas e checklists dinâmicos, além de triggers `BEFORE UPDATE OR DELETE` garantindo comportamento *append-only* (WORM).
