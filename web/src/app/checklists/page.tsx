@@ -3,10 +3,16 @@
 import React, { useEffect, useState } from "react";
 import { CheckSquare, ClipboardCheck, Plus, Trash2 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
-import { api } from "@/lib/api";
+import { Paginacao, tamanhoPagina } from "@/components/Paginacao";
+import { api, getSavedUser } from "@/lib/api";
 import type { ChecklistItem, Produto } from "@/lib/types";
 
 export default function ChecklistsPage() {
+  return <AdminShell><Checklists /></AdminShell>;
+}
+
+function Checklists() {
+  const podeEditar = ["ADMIN", "SUPERVISOR_QUALIDADE", "INSPETOR"].includes(getSavedUser()?.perfil ?? "");
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
   const [items, setItems] = useState<ChecklistItem[]>([]);
@@ -18,17 +24,21 @@ export default function ChecklistsPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [carregando, setCarregando] = useState(true);
+  const [pagina, setPagina] = useState(0);
 
   useEffect(() => {
-    api.listarProdutos().then((lista) => {
+    let ativo = true;
+    api.listarProdutos(pagina, tamanhoPagina).then((lista) => {
+      if (!ativo) return;
       setProdutos(lista);
       if (lista.length > 0) {
         setSelectedId(lista[0].id);
         setItems(lista[0].checklistPadrao || []);
       }
-    }).catch(() => setErro("Não foi possível carregar o catálogo. Recarregue a página."))
-      .finally(() => setCarregando(false));
-  }, []);
+    }).catch(() => { if (ativo) setErro("Não foi possível carregar o catálogo. Recarregue a página."); })
+      .finally(() => { if (ativo) setCarregando(false); });
+    return () => { ativo = false; };
+  }, [pagina]);
 
   const produtoAtual = produtos.find((p) => p.id === selectedId);
 
@@ -40,11 +50,25 @@ export default function ChecklistsPage() {
 
   function adicionarItem(e: React.FormEvent) {
     e.preventDefault();
-    if (!novoItem.trim()) return;
+    if (!podeEditar || salvando) return;
+    if (!novoItem.trim() || !novaCategoria.trim() || !novoCriterio.trim() || items.length >= 50) {
+      setErro("Preencha os campos obrigatórios e use até 50 itens.");
+      return;
+    }
+    const codigos = new Set(items.map((item) => item.codigo.toUpperCase()));
+    let indice = 1;
+    while (codigos.has(`CHK-${String(indice).padStart(2, "0")}`)) indice++;
+    const codigo = novoCodigo.trim() || `CHK-${String(indice).padStart(2, "0")}`;
+    if (codigos.has(codigo.toUpperCase())) {
+      setErro("Código repetido no checklist.");
+      return;
+    }
+    setErro(null);
+    setMsg(null);
     setItems((prev) => [
       ...prev,
       {
-        codigo: novoCodigo.trim() || `CHK-0${prev.length + 1}`,
+        codigo,
         categoria: novaCategoria.trim(),
         item: novoItem.trim(),
         criterio: novoCriterio.trim() || "Conforme padrão técnico",
@@ -60,7 +84,7 @@ export default function ChecklistsPage() {
   }
 
   async function salvarChecklist() {
-    if (!produtoAtual || salvando) return;
+    if (!podeEditar || !produtoAtual || salvando) return;
     setSalvando(true);
     setErro(null);
     setMsg(null);
@@ -76,7 +100,6 @@ export default function ChecklistsPage() {
   }
 
   return (
-    <AdminShell>
       <div className="flex flex-col gap-6">
         <div className="space-y-4">
           <div className="portal-heading">
@@ -86,6 +109,7 @@ export default function ChecklistsPage() {
             {produtos.map((p) => (
               <button
                 key={p.id}
+                disabled={salvando}
                 onClick={() => selecionarProduto(p)}
                 aria-pressed={selectedId === p.id}
                 className={`${selectedId === p.id ? "action-primary" : "action-secondary"} min-w-0 max-w-full text-left [overflow-wrap:anywhere]`}
@@ -103,7 +127,12 @@ export default function ChecklistsPage() {
         )}
         {erro && <p role="alert" className="text-sm text-[#993d30]">{erro}</p>}
         {carregando && <p role="status">Carregando catálogo…</p>}
-        {!carregando && produtos.length === 0 && !erro && <p>Nenhum produto cadastrado.</p>}
+        <Paginacao lista="produtos" pagina={pagina} quantidade={produtos.length} ocupado={carregando || salvando}
+          mudar={(nova) => {
+            setProdutos([]); setSelectedId(""); setItems([]); setCarregando(true);
+            setErro(null); setMsg(null); setPagina(nova);
+          }} />
+        {!carregando && produtos.length === 0 && !erro && <p>Nenhum produto nesta página.</p>}
 
         {produtoAtual && (
           <div className="grid items-start gap-4 xl:grid-cols-12">
@@ -119,6 +148,7 @@ export default function ChecklistsPage() {
                 </div>
                 <button
                   onClick={salvarChecklist}
+                  hidden={!podeEditar}
                   disabled={salvando}
                   className="action-primary"
                 >
@@ -154,6 +184,9 @@ export default function ChecklistsPage() {
                     </div>
                     <button
                       onClick={() => removerItem(idx)}
+                      hidden={!podeEditar}
+                      disabled={salvando}
+                      aria-label={`Remover item ${item.codigo}`}
                       className="action-secondary size-11 shrink-0 px-0 text-[#993d30]"
                       title="Remover item"
                     >
@@ -164,7 +197,7 @@ export default function ChecklistsPage() {
               </div>
             </div>
 
-            <form
+            {podeEditar && <form
               onSubmit={adicionarItem}
               className="portal-surface flex min-w-0 flex-col gap-3 p-4 sm:p-6 xl:col-span-4"
             >
@@ -175,6 +208,7 @@ export default function ChecklistsPage() {
               <label htmlFor="checklist-codigo" className="text-sm font-semibold">Código</label>
               <input
                 id="checklist-codigo"
+                maxLength={60}
                 value={novoCodigo}
                 onChange={(e) => setNovoCodigo(e.target.value)}
                 placeholder="Código (ex: CHK-05)"
@@ -183,6 +217,7 @@ export default function ChecklistsPage() {
               <label htmlFor="checklist-categoria" className="text-sm font-semibold">Categoria</label>
               <input
                 id="checklist-categoria"
+                maxLength={100}
                 value={novaCategoria}
                 onChange={(e) => setNovaCategoria(e.target.value)}
                 placeholder="Categoria"
@@ -192,6 +227,7 @@ export default function ChecklistsPage() {
               <label htmlFor="checklist-item" className="text-sm font-semibold">Descrição da verificação</label>
               <input
                 id="checklist-item"
+                maxLength={500}
                 value={novoItem}
                 onChange={(e) => setNovoItem(e.target.value)}
                 placeholder="Descrição da verificação"
@@ -201,6 +237,7 @@ export default function ChecklistsPage() {
               <label htmlFor="checklist-criterio" className="text-sm font-semibold">Critério de aprovação</label>
               <input
                 id="checklist-criterio"
+                maxLength={500}
                 value={novoCriterio}
                 onChange={(e) => setNovoCriterio(e.target.value)}
                 placeholder="Critério de aprovação"
@@ -209,14 +246,14 @@ export default function ChecklistsPage() {
               />
               <button
                 type="submit"
+                disabled={salvando || items.length >= 50}
                 className="action-primary"
               >
                 Incluir na lista
               </button>
-            </form>
+            </form>}
           </div>
         )}
       </div>
-    </AdminShell>
   );
 }

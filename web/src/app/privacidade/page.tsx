@@ -20,10 +20,13 @@ export default function Privacidade() {
         <p>Contas de trabalho identificam a equipe que registra e consulta operações. Pedidos podem conter o nome do destinatário e a cidade. A equipe pode anexar fotos, vídeos e observações. A localização é coletada quando a pessoa solicita a captura e concede a permissão no aparelho.</p>
         <h2 className="text-xl font-semibold">Finalidade e acesso</h2>
         <p>Os dados apoiam o acompanhamento dos móveis, a apuração de avarias e o atendimento. O acesso interno segue o perfil e a unidade atribuída. O rastreio por etiqueta apresenta o produto, as etapas e os resultados da movimentação.</p>
+        <p>Quando ativado, o diagnóstico envia à própria API o tipo de falha ou indicador de desempenho e um valor numérico durante a sessão autenticada. O indicador agregado não inclui o conteúdo dos pedidos.</p>
         <h2 className="text-xl font-semibold">Retenção e direitos</h2>
         <p>{retencao ?? "As solicitações são analisadas conforme a finalidade do registro e as obrigações aplicáveis à operação."}</p>
         <p>Para solicitar confirmação de tratamento, acesso, correção ou exclusão quando cabível, informe como você se relaciona com a operação. Para sua segurança, evite incluir documentos pessoais no primeiro contato.</p>
-        {contato ? <a className="font-semibold text-brand-steel underline" href={`mailto:${contato}`}>{contato}</a>
+        <h2 className="text-xl font-semibold">Exclusão de conta e dados</h2>
+        <p>As contas são fornecidas pela empresa. Use o canal abaixo para pedir a exclusão da conta e dos dados associados. A equipe confirmará sua identidade e informará quais registros precisam ser mantidos e por quanto tempo.</p>
+        {contato ? <a className="font-semibold text-brand-steel underline" href={`mailto:${contato}?subject=Privacidade%20MovSeg`}>Solicitar por e-mail a {contato}</a>
           : <p>Entre em contato com a equipe responsável pelo ambiente MovSeg que você utiliza.</p>}
       </article>
     </main>

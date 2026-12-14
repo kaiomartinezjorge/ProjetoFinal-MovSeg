@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Metricas } from "@/components/Metricas";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/work-sans";
 import "@fontsource-variable/jetbrains-mono";
@@ -25,6 +26,7 @@ export default function RootLayout({
   return (
     <html lang="pt-BR">
       <body className="min-h-screen antialiased">
+        {process.env.NEXT_PUBLIC_MOVSEG_METRICAS === "true" && <Metricas />}
         {children}
       </body>
     </html>

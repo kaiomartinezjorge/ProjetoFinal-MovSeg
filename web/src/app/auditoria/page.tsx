@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { ArrowUpRight, CheckCircle2, ChevronDown, Copy, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { Paginacao, tamanhoPagina } from "@/components/Paginacao";
 import { api } from "@/lib/api";
 import { ETAPAS, formatarRegistro } from "@/lib/rastreabilidade";
 import type { AuditoriaLedger, UnidadeResumo } from "@/lib/types";
@@ -22,21 +23,30 @@ function AuditoriaLedger() {
   const [erroLista, setErroLista] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [revisao, setRevisao] = useState(0);
-  const id = selecao ?? unidadeInicial ?? unidades[0]?.id;
+  const [pagina, setPagina] = useState(0);
+  const [quantidade, setQuantidade] = useState(0);
+  const inicial = pagina === 0 ? unidadeInicial : null;
+  const id = selecao ?? inicial ?? unidades[0]?.id;
   const unidade = unidades.find((item) => item.id === id);
   const selectedId = unidade?.id;
 
   useEffect(() => {
     let ativo = true;
-    api.listarUnidades().then((lista) => {
-      if (ativo) setUnidades(lista);
+    api.listarUnidades(undefined, pagina, tamanhoPagina).then(async (lista) => {
+      if (!ativo) return;
+      setQuantidade(lista.length);
+      setUnidades(lista);
+      if (inicial && !lista.some((item) => item.id === inicial) && /^[a-f0-9-]{36}$/i.test(inicial)) {
+        const timeline = await api.buscarTimeline(inicial);
+        if (ativo) setUnidades([timeline.unidade, ...lista]);
+      }
     }).catch(() => {
       if (ativo) setErroLista("Não foi possível carregar as unidades.");
     }).finally(() => {
       if (ativo) setCarregando(false);
     });
     return () => { ativo = false; };
-  }, []);
+  }, [pagina, inicial]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -73,6 +83,11 @@ function AuditoriaLedger() {
             {unidades.map((item) => <option key={item.id} value={item.id}>{item.codigoQr} · {item.produto.nome}</option>)}
           </select>
         </label>
+        <Paginacao pagina={pagina} quantidade={quantidade} ocupado={carregando}
+          mudar={(nova) => {
+            setSelecao(null); setErro(null); setErroLista(null);
+            setUnidades([]); setCarregando(true); setPagina(nova);
+          }} />
         <button type="button" onClick={() => setRevisao((atual) => atual + 1)} disabled={validando || !selectedId}
           className="action-primary">
           <RefreshCw size={16} aria-hidden="true" /> {validando ? "Verificando…" : "Verificar registros"}

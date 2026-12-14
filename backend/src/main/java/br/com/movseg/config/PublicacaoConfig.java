@@ -29,9 +29,11 @@ final class PublicacaoConfig implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) throws Exception {
-        if (ambiente.getProperty("movseg.jwt.secret", "").length() < 43
+        String senhaBanco = ambiente.getProperty("spring.datasource.password", "");
+        if (ambiente.getProperty("movseg.jwt.secret", "").strip().length() < 43
                 || ambiente.getProperty("movseg.demo.enabled", Boolean.class, false)
-                || "postgres".equals(ambiente.getProperty("spring.datasource.password"))) {
+                || senhaBanco.isBlank() || "postgres".equals(senhaBanco)
+                || ambiente.getProperty("movseg.storage.root-dir", "").isBlank()) {
             throw new IllegalStateException("Configure segredos próprios e desative a demonstração em produção.");
         }
         for (String origem : ambiente.getProperty("movseg.cors.allowed-origins", "").split(",")) {
@@ -40,6 +42,12 @@ final class PublicacaoConfig implements ApplicationRunner {
             if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null
                     || !uri.getPath().isEmpty() || uri.getRawQuery() != null || uri.getRawFragment() != null) {
                 throw new IllegalStateException("Configure somente origens HTTPS exatas em produção.");
+            }
+        }
+        for (String matricula : java.util.List.of("#ML-9942", "#MOT-0994", "#CQ-1082", "#OP-4410", "#EM-2051")) {
+            if (usuarios.findByMatriculaOuClientId(matricula)
+                    .filter(u -> u.isAtivo() && auth.usaSenhaDemonstracao(u)).isPresent()) {
+                throw new IllegalStateException("Desative as contas de demonstração ou substitua suas senhas antes da publicação.");
             }
         }
         if (usuarios.existsByAtivoTrueAndPerfil(PerfilUsuario.ADMIN)) return;

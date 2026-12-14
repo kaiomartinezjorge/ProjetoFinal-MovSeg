@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Paginacao, tamanhoPagina } from "@/components/Paginacao";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Camera, CircleAlert, ClipboardList, PackageCheck, Search, TriangleAlert } from "lucide-react";
@@ -34,39 +35,39 @@ function AssistenciaTecnica() {
     ocorrencias: OcorrenciaAvaria[];
   } | null>(null);
   const [filtro, setFiltro] = useState("");
+  const [pagina, setPagina] = useState(0);
+  const requisicao = useRef(0);
   const [selecionada, setSelecionada] = useState<OcorrenciaAvaria | null>(null);
   const [erro, setErro] = useState("");
   const [sucesso, setSucesso] = useState("");
   const [carregando, setCarregando] = useState(true);
 
   const carregar = useCallback(async () => {
+    const atual = ++requisicao.current;
     setErro("");
     setCarregando(true);
     try {
       const [indicadores, ocorrencias] = await Promise.all([
         podeVerIndicadores ? api.indicadores() : Promise.resolve(null),
-        api.listarOcorrencias(),
+        api.listarOcorrencias(pagina, tamanhoPagina, filtro.trim(), unidadeFiltro),
       ]);
-      setDados({ indicadores, ocorrencias });
+      if (atual === requisicao.current) setDados({ indicadores, ocorrencias });
     } catch (error) {
+      if (atual !== requisicao.current) return;
       setErro(error instanceof Error ? error.message : "Não foi possível carregar a assistência técnica.");
     } finally {
-      setCarregando(false);
+      if (atual === requisicao.current) setCarregando(false);
     }
-  }, [podeVerIndicadores]);
+  }, [podeVerIndicadores, pagina, filtro, unidadeFiltro]);
 
   useEffect(() => {
-    const pendente = setTimeout(() => { void carregar(); }, 0);
-    return () => clearTimeout(pendente);
+    const invalidar = () => { requisicao.current++; };
+    const pendente = setTimeout(() => { void carregar(); }, 250);
+    return () => { clearTimeout(pendente); invalidar(); };
   }, [carregar]);
 
   const indicadores = dados?.indicadores;
-  const termo = filtro.trim().toLocaleLowerCase("pt-BR");
-  const ocorrencias = (dados?.ocorrencias ?? []).filter((oc) =>
-    (!unidadeFiltro || oc.unidadeMovelId === unidadeFiltro) &&
-    [oc.unidadeCodigoQr, oc.unidadeLote, oc.produtoNome, oc.tipoAvaria, STATUS_OCORRENCIA[oc.statusChamado]]
-      .some((campo) => campo.toLocaleLowerCase("pt-BR").includes(termo)),
-  );
+  const ocorrencias = dados?.ocorrencias ?? [];
 
   return (
     <div className="flex flex-col gap-6 text-brand-ink">
@@ -124,8 +125,11 @@ function AssistenciaTecnica() {
             <label className="relative mb-4 block">
               <span className="sr-only">Filtrar chamados</span>
               <Search size={18} className="pointer-events-none absolute left-3 top-3.5 text-brand-muted" />
-              <input type="search" className={`${control} pl-10`} value={filtro} onChange={(event) => setFiltro(event.target.value)} placeholder="Filtrar por etiqueta, produto ou situação" />
+              <input type="search" maxLength={120} className={`${control} pl-10`} value={filtro} onChange={(event) => { setFiltro(event.target.value); setPagina(0); setCarregando(true); }} placeholder="Filtrar por etiqueta, produto ou situação" />
             </label>
+            <Paginacao lista="chamados" pagina={pagina} quantidade={ocorrencias.length} ocupado={carregando}
+              mudar={(nova) => { setCarregando(true); setPagina(nova); }} />
+            {carregando && <p role="status">Atualizando chamados…</p>}
             {ocorrencias.length === 0 ? <p className="rounded-lg bg-brand-fog p-4 text-brand-muted">Nenhum chamado encontrado.</p> : (
               <ul className="divide-y divide-brand-line">
                 {ocorrencias.map((oc) => (
@@ -145,7 +149,7 @@ function AssistenciaTecnica() {
                       {oc.parecerTecnico && <p className="mt-2 break-words text-sm"><strong>Parecer técnico</strong> · {oc.parecerTecnico}</p>}
                       <Link href={`/painel?unidade=${encodeURIComponent(oc.unidadeMovelId)}`} className="mt-3 inline-block text-sm font-semibold text-brand-steel underline underline-offset-4">Ver histórico da unidade</Link>
                     </div>
-                    {podeAnalisar && <button type="button" className={button} onClick={() => { setSelecionada(oc); setSucesso(""); }}>
+                    {podeAnalisar && ["ABERTO", "EM_ANALISE"].includes(oc.statusChamado) && <button type="button" disabled={carregando} className={button} onClick={() => { setSelecionada(oc); setSucesso(""); }}>
                       {oc.parecerTecnico ? "Revisar parecer" : "Analisar chamado"}
                     </button>}
                   </li>

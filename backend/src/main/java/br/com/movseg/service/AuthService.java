@@ -1,6 +1,7 @@
 package br.com.movseg.service;
 
 import br.com.movseg.config.JwtService;
+import br.com.movseg.config.DataSeeder;
 import br.com.movseg.domain.entity.Usuario;
 import br.com.movseg.domain.entity.SessaoUsuario;
 import br.com.movseg.domain.repository.SessaoUsuarioRepository;
@@ -8,6 +9,8 @@ import br.com.movseg.domain.repository.UsuarioRepository;
 import br.com.movseg.dto.AuthDtos;
 import br.com.movseg.exception.ApiException;
 import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +39,13 @@ public class AuthService {
     private final String senhaFicticia;
     private static final Duration DURACAO_SESSAO = Duration.ofDays(7);
 
+    @org.springframework.beans.factory.annotation.Value("${movseg.demo.enabled:false}")
+    private boolean demonstracao;
+
+    public boolean usaSenhaDemonstracao(Usuario usuario) {
+        return passwordEncoder.matches(DataSeeder.SENHA_DEMO, usuario.getSenhaHash());
+    }
+
     public AuthService(UsuarioRepository usuarioRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
                        SessaoUsuarioRepository sessoes) {
         this.usuarioRepository = usuarioRepository;
@@ -47,12 +57,13 @@ public class AuthService {
 
     @Transactional
     public AuthDtos.LoginResponse autenticar(AuthDtos.LoginRequest req) {
-        Usuario usuario = usuarioRepository.findByEmailIgnoreCase(req.login().trim())
-                .or(() -> usuarioRepository.findByMatriculaOuClientId(req.login().trim()))
-                .flatMap(candidato -> usuarioRepository.bloquear(candidato.getId()))
+        // Só materializar o usuário sob bloqueio, após eventuais trocas de senha concorrentes.
+        Usuario usuario = usuarioRepository.idPorEmail(req.login().trim())
+                .or(() -> usuarioRepository.idPorMatricula(req.login().trim()))
+                .flatMap(usuarioRepository::bloquear)
                 .orElse(null);
 
-        if (!senhaValida(req.senha())
+        if ((!demonstracao && DataSeeder.SENHA_DEMO.equals(req.senha())) || !senhaValida(req.senha())
                 || !passwordEncoder.matches(req.senha(), usuario == null ? senhaFicticia : usuario.getSenhaHash())
                 || usuario == null || !usuario.isAtivo()) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Credenciais inválidas.");
@@ -154,7 +165,11 @@ public class AuthService {
         if (!ativo && id.equals(EscopoUnidades.usuarioAtual().getId())) {
             throw new ApiException(HttpStatus.CONFLICT, "Outra conta administradora deve executar a desativação.");
         }
-        buscarUsuario(id).setAtivo(ativo);
+        var usuario = buscarUsuario(id);
+        if (ativo && !demonstracao && usaSenhaDemonstracao(usuario)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Troque a senha de demonstração antes de ativar a conta.");
+        }
+        usuario.setAtivo(ativo);
         if (!ativo) sessoes.revogarDoUsuario(id);
     }
 
@@ -168,14 +183,15 @@ public class AuthService {
     }
 
     private String codificarSenha(String senha) {
-        if (senha.length() < 12 || !senhaValida(senha)) {
+        if (senha.isBlank() || senha.length() < 12 || !senhaValida(senha)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Use uma senha de pelo menos 12 caracteres e até 72 bytes.");
         }
         return passwordEncoder.encode(senha);
     }
 
-    public List<AuthDtos.UsuarioResponse> listarUsuarios() {
-        return usuarioRepository.findAll().stream().map(this::toDto).toList();
+    public List<AuthDtos.UsuarioResponse> listarUsuarios(int pagina, int tamanho) {
+        return usuarioRepository.findAll(PageRequest.of(pagina, tamanho, Sort.by("nome", "id")))
+                .stream().map(this::toDto).toList();
     }
 
     public AuthDtos.UsuarioResponse toDto(Usuario u) {

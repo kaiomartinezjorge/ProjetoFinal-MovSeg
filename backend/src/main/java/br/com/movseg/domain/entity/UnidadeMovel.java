@@ -32,7 +32,7 @@ public class UnidadeMovel {
     @Column(name = "codigo_qr", nullable = false, unique = true, length = 80)
     private String codigoQr;
 
-    @Column(name = "chain_id", nullable = false, length = 40)
+    @Column(name = "chain_id", nullable = false, unique = true, length = 40)
     private String chainId;
 
     @Column(length = 120)

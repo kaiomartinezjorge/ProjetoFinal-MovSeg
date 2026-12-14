@@ -5,6 +5,8 @@ server:
     max-part-header-size: 1KB
 
 spring:
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   application:
     name: movseg-backend
   datasource:

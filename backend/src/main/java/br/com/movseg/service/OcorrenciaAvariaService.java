@@ -13,6 +13,7 @@ import br.com.movseg.domain.repository.UnidadeMovelRepository;
 import br.com.movseg.dto.OcorrenciaDtos;
 import br.com.movseg.exception.ApiException;
 import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,8 +39,10 @@ public class OcorrenciaAvariaService {
     }
 
     @Transactional(readOnly = true)
-    public List<OcorrenciaDtos.OcorrenciaResponse> listar(StatusOcorrencia status) {
-        var lista = ocorrenciaRepository.listarComEscopo(status, EscopoUnidades.filtro(EscopoUnidades.usuarioAtual()));
+    public List<OcorrenciaDtos.OcorrenciaResponse> listar(StatusOcorrencia status, UUID unidade, String busca,
+                                                          int pagina, int tamanho) {
+        var lista = ocorrenciaRepository.listarComEscopo(status, EscopoUnidades.filtro(EscopoUnidades.usuarioAtual()),
+                unidade, busca.strip(), PageRequest.of(pagina, tamanho));
         return lista.stream().map(OcorrenciaAvariaService::toDto).toList();
     }
 

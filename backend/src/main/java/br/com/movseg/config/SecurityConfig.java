@@ -30,6 +30,9 @@ public class SecurityConfig {
     @Value("${movseg.cors.allowed-origins:http://localhost:3000}")
     private String allowedOrigins;
 
+    @Value("${movseg.proxy.trusted-address:}")
+    private String proxyConfiavel;
+
     public SecurityConfig(JwtAuthenticationFilter jwtFilter) {
         this.jwtFilter = jwtFilter;
     }
@@ -52,7 +55,7 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterAfter(new LimitesApiFilter(), JwtAuthenticationFilter.class)
+                .addFilterAfter(new LimitesApiFilter(proxyConfiavel), JwtAuthenticationFilter.class)
                 .build();
     }
 

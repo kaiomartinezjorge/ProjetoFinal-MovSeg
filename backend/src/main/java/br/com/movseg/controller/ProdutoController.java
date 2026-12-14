@@ -3,6 +3,8 @@ package br.com.movseg.controller;
 import br.com.movseg.dto.CatalogoDtos;
 import br.com.movseg.service.ProdutoService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,8 +24,10 @@ public class ProdutoController {
     }
 
     @GetMapping
-    public ResponseEntity<List<CatalogoDtos.ProdutoResponse>> listar() {
-        return ResponseEntity.ok(produtoService.listar());
+    public ResponseEntity<List<CatalogoDtos.ProdutoResponse>> listar(
+            @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int pagina,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(100) int tamanho) {
+        return ResponseEntity.ok(produtoService.listar(pagina, tamanho));
     }
 
     @PostMapping

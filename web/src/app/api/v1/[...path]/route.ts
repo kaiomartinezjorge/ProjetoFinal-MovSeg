@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { configuracaoWeb } from "@/lib/publicacao";
 
 const resources = new Set(["auth", "dashboard", "unidades", "marcos", "evidencias", "produtos", "ocorrencias", "publico"]);
-const isRelease = process.env.MOVSEG_RELEASE === "true";
+const { segura: isRelease, valida } = configuracaoWeb(process.env);
 const apiBase = process.env.MOVSEG_API_URL ?? "http://localhost:8080";
 const webOrigin = process.env.MOVSEG_WEB_ORIGIN;
 const accessCookie = isRelease ? "__Secure-movseg-access" : "movseg-access";
@@ -22,12 +23,18 @@ function definirCookie(response: NextResponse, name: string, value: string, path
 }
 
 async function proxy(req: NextRequest, ctx: RouteContext<"/api/v1/[...path]">) {
+  const response = await encaminhar(req, ctx);
+  if (isRelease) response.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return response;
+}
+
+async function encaminhar(req: NextRequest, ctx: RouteContext<"/api/v1/[...path]">) {
   const { path } = await ctx.params;
   if (!resources.has(path[0]) || path.some((segment) => !/^[\p{L}\p{N}_. #+~-]{1,160}$/u.test(segment) || segment === "." || segment === "..")) {
     return erro("Recurso não encontrado.", 404);
   }
   const origem = webOrigin ?? req.nextUrl.origin;
-  if (isRelease && (!webOrigin?.startsWith("https://") || !process.env.MOVSEG_API_URL?.startsWith("https://"))) {
+  if (!valida) {
     return erro("Configuração de publicação incompleta.", 503);
   }
   if (req.method !== "GET" && req.method !== "HEAD" && req.headers.get("origin") !== origem) {
@@ -49,6 +56,8 @@ async function proxy(req: NextRequest, ctx: RouteContext<"/api/v1/[...path]">) {
   }
 
   const headers = new Headers();
+  const ip = req.headers.get("x-real-ip");
+  if (process.env.MOVSEG_TRUST_EDGE_IP === "true" && ip) headers.set("X-Real-IP", ip);
   for (const name of ["content-type", "idempotency-key", "range"]) {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);

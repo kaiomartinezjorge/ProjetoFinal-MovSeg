@@ -7,6 +7,8 @@ O aplicativo Flutter registra as condições do móvel e da embalagem durante a 
 3. Confira a unidade e a etapa, fotografe a condição e informe a avaria quando houver.
 4. Envie o registro e verifique se ele apareceu no histórico.
 
+Para gerar o AAB ou IPA, configure o ambiente conforme o [roteiro de lançamento](../docs/release.md) e use `dart tool/release.dart appbundle` ou `dart tool/release.dart ipa`. Antes da distribuição, valide uma atualização da versão anterior com rascunho criptografado no aparelho.
+
 ## Executar no emulador Android
 
 ```powershell

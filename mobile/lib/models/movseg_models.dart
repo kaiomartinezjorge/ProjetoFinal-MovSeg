@@ -47,13 +47,23 @@ class ChecklistModeloItem {
     required this.criterio,
   });
 
-  factory ChecklistModeloItem.fromJson(Map<String, dynamic> json) =>
-      ChecklistModeloItem(
-        codigo: (json['codigo'] ?? '') as String,
-        categoria: (json['categoria'] ?? '') as String,
-        item: (json['item'] ?? '') as String,
-        criterio: (json['criterio'] ?? '') as String,
-      );
+  factory ChecklistModeloItem.fromJson(Object? json) {
+    String campo(String nome) {
+      final valor = json is Map ? json[nome] : null;
+      if (valor is! String || valor.trim().isEmpty) {
+        throw const FormatException(
+            'Checklist inválido. Solicite a revisão do produto.');
+      }
+      return valor.trim();
+    }
+
+    return ChecklistModeloItem(
+      codigo: campo('codigo'),
+      categoria: campo('categoria'),
+      item: campo('item'),
+      criterio: campo('criterio'),
+    );
+  }
 }
 
 class Produto {
@@ -77,7 +87,7 @@ class Produto {
         nome: json['nome'] as String,
         linhaProducao: json['linhaProducao'] as String,
         checklistPadrao: ((json['checklistPadrao'] as List?) ?? [])
-            .map((e) => ChecklistModeloItem.fromJson(e as Map<String, dynamic>))
+            .map(ChecklistModeloItem.fromJson)
             .toList(),
       );
 }

@@ -50,6 +50,8 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
   bool _capturando = false;
   bool _enviando = false;
   bool _restaurando = false;
+  bool _falhaRestauracao = false;
+  bool _confirmado = false;
   bool _pendente = false;
   String? _operacao;
   Timer? _salvamento;
@@ -57,15 +59,23 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
 
   EtapaColeta? get _etapa => proximaEtapa(widget.timeline);
 
-  bool get _ocupado => _enviando || _capturando || _localizando || _restaurando;
+  bool get _ocupado =>
+      _enviando ||
+      _capturando ||
+      _localizando ||
+      _restaurando ||
+      _falhaRestauracao ||
+      _confirmado;
   bool get _edicaoBloqueada => _ocupado || _pendente;
-  String? get _chaveRascunho => _etapa == null
+  late final String? _dono;
+  String? get _chaveRascunho => _etapa == null || _dono == null
       ? null
-      : 'coleta_${widget.api.usuario?.id}_${widget.timeline.unidade.id}_${_etapa!.codigo}';
+      : 'coleta_${_dono}_${widget.timeline.unidade.id}_${_etapa!.codigo}';
 
   @override
   void initState() {
     super.initState();
+    _dono = widget.api.usuario?.id;
     _restaurar();
   }
 
@@ -75,7 +85,7 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
   @override
   void dispose() {
     _salvamento?.cancel();
-    if (!_restaurando) unawaited(_salvarSilenciosamente());
+    if (!_restaurando && !_enviando) unawaited(_salvarSilenciosamente());
     _localCtrl.dispose();
     _obsCtrl.dispose();
     _tipoAvariaCtrl.dispose();
@@ -99,6 +109,8 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
       _erro = null;
       _operacao = null;
       _pendente = false;
+      _falhaRestauracao = false;
+      _confirmado = false;
       _restaurar();
     }
   }
@@ -296,7 +308,9 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
       }
     } catch (_) {
       if (mounted && _chaveRascunho == chave) {
-        _erro = 'Não foi possível recuperar a coleta neste aparelho.';
+        _falhaRestauracao = true;
+        _erro =
+            'Não foi possível recuperar a coleta. Reabra o móvel para tentar novamente. O rascunho foi preservado.';
       }
     } finally {
       if (mounted && _chaveRascunho == chave) {
@@ -323,7 +337,9 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
 
   Future<void> _salvar() {
     final chave = _chaveRascunho;
-    if (kIsWeb || chave == null) return Future.value();
+    if (kIsWeb || chave == null || _falhaRestauracao || _confirmado) {
+      return Future.value();
+    }
     final dados = jsonEncode({
       'local': _localCtrl.text,
       'observacoes': _obsCtrl.text,
@@ -458,9 +474,18 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
       _erro = null;
     });
     _operacao ??= const Uuid().v4();
+    var salvo = false;
     try {
       _salvamento?.cancel();
       await _salvar();
+      salvo = !kIsWeb && chave != null;
+      if (!mounted ||
+          !_mesmoRegistro(unidadeId, etapa) ||
+          widget.api.usuario?.id != _dono) {
+        return;
+      }
+      final arquivos =
+          _evidencias.map((e) => e.idLocal).whereType<String>().toList();
       await widget.api.registrarMarcoComEvidencias(
         unidadeId: unidadeId,
         etapa: etapa.codigo,
@@ -483,34 +508,52 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
         operacaoId: _operacao,
       );
       if (mounted && _mesmoRegistro(unidadeId, etapa)) {
-        final arquivos =
-            _evidencias.map((e) => e.idLocal).whereType<String>().toList();
         setState(() {
+          _confirmado = true;
           _pendente = false;
           _operacao = null;
           _evidencias.clear();
         });
-        if (!kIsWeb && chave != null) {
-          await MovSegApiClient.secureStorage.delete(key: chave);
-          for (final id in arquivos) {
+      }
+      var falhaLimpeza = false;
+      if (!kIsWeb && chave != null) {
+        for (final id in arquivos) {
+          try {
             await apagarArquivo(id);
+          } catch (_) {
+            falhaLimpeza = true;
           }
         }
-        if (!mounted) return;
+        try {
+          await MovSegApiClient.secureStorage.delete(key: chave);
+        } catch (_) {
+          falhaLimpeza = true;
+        }
+      }
+      if (mounted && _mesmoRegistro(unidadeId, etapa)) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${etapa.titulo} registrada com sucesso.')),
+          SnackBar(
+              content: Text(falhaLimpeza
+                  ? 'Etapa registrada. A limpeza local ficou incompleta.'
+                  : '${etapa.titulo} registrada com sucesso.')),
         );
         widget.onRegistrado();
       }
     } catch (erro) {
       if (mounted && _mesmoRegistro(unidadeId, etapa)) {
-        if (erro is MovSegApiError &&
-            [400, 413, 415, 422].contains(erro.status)) {
+        if (!salvo ||
+            (erro is MovSegApiError &&
+                [400, 403, 404, 409, 413, 415, 422].contains(erro.status))) {
           _pendente = false;
           _operacao = null;
           await _salvarSilenciosamente();
         }
         if (!mounted) return;
+        if (!salvo && !kIsWeb) {
+          _mostrarErro(
+              'Falha ao guardar a coleta. Verifique o espaço e tente novamente.');
+          return;
+        }
         _mostrarErro(_pendente && !kIsWeb
             ? 'Envio pendente. A coleta está guardada no aparelho. ${erro.toString()}'
             : erro.toString().replaceFirst('Exception: ', ''));
@@ -619,6 +662,17 @@ class _NovoRegistroScreenState extends State<NovoRegistroScreen> {
     );
     if (etapa == null || !etapa.permite(widget.api.usuario?.perfil)) {
       return ListView(padding: const EdgeInsets.all(16), children: [cabecalho]);
+    }
+    if (_falhaRestauracao || _confirmado) {
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        cabecalho,
+        const SizedBox(height: 16),
+        Semantics(
+            liveRegion: true,
+            child: Text(_confirmado
+                ? 'Etapa registrada. Atualize o histórico para continuar.'
+                : _erro!)),
+      ]);
     }
 
     final podeCapturar =

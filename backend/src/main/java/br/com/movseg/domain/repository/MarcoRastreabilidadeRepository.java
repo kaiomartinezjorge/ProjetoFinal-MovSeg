@@ -2,6 +2,7 @@ package br.com.movseg.domain.repository;
 
 import br.com.movseg.domain.entity.MarcoRastreabilidade;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -10,7 +11,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface MarcoRastreabilidadeRepository extends JpaRepository<MarcoRastreabilidade, UUID> {
+    @EntityGraph(attributePaths = {"responsavel", "evidencias"})
     List<MarcoRastreabilidade> findByUnidadeMovelIdOrderByRegistradoEmAsc(UUID unidadeMovelId);
+    @EntityGraph(attributePaths = {"responsavel", "unidadeMovel"})
     List<MarcoRastreabilidade> findTop15ByOrderByRegistradoEmDesc();
     Optional<MarcoRastreabilidade> findByUnidadeMovelIdAndOperacaoId(UUID unidadeId, UUID operacaoId);
 

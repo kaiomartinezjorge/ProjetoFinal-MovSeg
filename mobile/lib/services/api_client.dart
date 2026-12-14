@@ -8,6 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movseg_models.dart';
 
 class MovSegApiClient {
+  MovSegApiClient({http.Client Function()? criarCliente})
+      : _criarCliente = criarCliente ?? http.Client.new;
+
+  final http.Client Function() _criarCliente;
   static String get baseUrl {
     const envUrl = String.fromEnvironment('API_URL');
     if (envUrl.isNotEmpty) {
@@ -36,7 +40,11 @@ class MovSegApiClient {
   static const _userKey = 'movseg_mobile_user';
   static const _sessionKey = 'movseg_mobile_session';
   static const secureStorage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    aOptions: AndroidOptions(
+      migrateOnAlgorithmChange: true,
+      migrateWithBackup: true,
+      resetOnError: false,
+    ),
     iOptions:
         IOSOptions(accessibility: KeychainAccessibility.unlocked_this_device),
   );
@@ -45,10 +53,32 @@ class MovSegApiClient {
   String? _refresh;
   Usuario? _usuario;
   Future<bool>? _renovacao;
+  Future<void>? _saida;
+  int _geracao = 0;
   VoidCallback? onSessaoExpirada;
 
   Usuario? get usuario => _usuario;
-  bool get isAuthenticated => _refresh != null && _usuario != null;
+  bool get isAuthenticated => _token != null && _usuario != null;
+
+  Future<void> registrarFalha({required bool interface}) async {
+    if (!const bool.fromEnvironment('MOVSEG_METRICAS') || !isAuthenticated) {
+      return;
+    }
+    try {
+      await _comPrazo(
+          (cliente) => cliente.post(
+                Uri.parse('$baseUrl/api/v1/dashboard/metricas'),
+                headers: {..._authHeaders, 'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'evento': interface ? 'ERRO_FLUTTER' : 'ERRO_DART',
+                  'valor': 1,
+                }),
+              ),
+          prazo: const Duration(seconds: 3));
+    } catch (_) {
+      // Uma falha de diagnóstico não deve disparar nova captura global.
+    }
+  }
 
   Future<void> carregarSessao() async {
     try {
@@ -58,18 +88,24 @@ class MovSegApiClient {
       if (kIsWeb) return;
       final raw = await secureStorage.read(key: _sessionKey);
       if (raw == null) return;
-      final data = jsonDecode(raw) as Map<String, dynamic>;
-      _refresh = data['refreshToken'] as String?;
-      _usuario = Usuario.fromJson(data['usuario'] as Map<String, dynamic>);
+      final data = jsonDecode(raw);
+      if (data is! Map || data['refreshToken'] is! String) {
+        throw const FormatException();
+      }
+      _refresh = data['refreshToken'] as String;
       await _renovarSessao();
-    } on FormatException {
-      await _limparSessao();
-    } on Exception {
-      // O armazenamento seguro preserva a sessão durante falhas de conexão.
+    } catch (_) {
+      // Uma falha de rede não autoriza a abertura de dados locais.
+      _refresh = null;
+      _token = null;
+      _usuario = null;
     }
   }
 
-  Future<void> sair() async {
+  Future<void> sair() =>
+      _saida ??= _encerrar().whenComplete(() => _saida = null);
+
+  Future<void> _encerrar() async {
     final pendente = _renovacao;
     if (pendente != null) await pendente;
     final refresh = _refresh;
@@ -83,6 +119,7 @@ class MovSegApiClient {
   }
 
   Future<void> _limparSessao() async {
+    _geracao++;
     _token = null;
     _refresh = null;
     _usuario = null;
@@ -90,9 +127,12 @@ class MovSegApiClient {
   }
 
   Future<Usuario> login(String login, String senha) async {
+    await _saida;
     final res = await _postAuth('login', {'login': login, 'senha': senha});
     if (res.statusCode >= 400) throw _erro(res);
-    return _salvarSessao(res);
+    final user = await _salvarSessao(res);
+    _geracao++;
+    return user;
   }
 
   Future<Usuario> _salvarSessao(http.Response resposta) async {
@@ -100,13 +140,15 @@ class MovSegApiClient {
         jsonDecode(utf8.decode(resposta.bodyBytes)) as Map<String, dynamic>;
     final user = Usuario.fromJson(data['usuario'] as Map<String, dynamic>);
     final refresh = data['refreshToken'] as String;
+    final token = data['token'] as String;
+    if (refresh.isEmpty || token.isEmpty) throw const FormatException();
     if (!kIsWeb) {
       await secureStorage.write(
         key: _sessionKey,
-        value: jsonEncode({'refreshToken': refresh, 'usuario': user.toJson()}),
+        value: jsonEncode({'refreshToken': refresh}),
       );
     }
-    _token = data['token'] as String;
+    _token = token;
     _refresh = refresh;
     _usuario = user;
     return user;
@@ -120,6 +162,7 @@ class MovSegApiClient {
           ));
 
   Future<bool> _renovarSessao() {
+    if (_saida != null) return Future.value(false);
     return _renovacao ??= _pedirRenovacao().whenComplete(() {
       _renovacao = null;
     });
@@ -130,8 +173,7 @@ class MovSegApiClient {
     if (refresh == null) return false;
     final resposta = await _postAuth('refresh', {'refreshToken': refresh});
     if (resposta.statusCode == 401) {
-      await _limparSessao();
-      onSessaoExpirada?.call();
+      await _expirar();
       return false;
     }
     if (resposta.statusCode >= 400) throw _erro(resposta);
@@ -139,11 +181,19 @@ class MovSegApiClient {
     return true;
   }
 
+  Future<void> _expirar() async {
+    try {
+      await _limparSessao();
+    } finally {
+      onSessaoExpirada?.call();
+    }
+  }
+
   Future<http.Response> _comPrazo(
     Future<http.Response> Function(http.Client) enviar, {
     Duration prazo = const Duration(seconds: 20),
   }) async {
-    final cliente = http.Client();
+    final cliente = _criarCliente();
     try {
       return await enviar(cliente).timeout(prazo);
     } on TimeoutException {
@@ -161,15 +211,27 @@ class MovSegApiClient {
     Future<http.Response> Function(http.Client) enviar, {
     Duration prazo = const Duration(seconds: 20),
   }) async {
+    final geracao = _geracao;
+    void verificarSessao() {
+      if (_geracao != geracao || _saida != null || !isAuthenticated) {
+        throw const MovSegApiError('Sessão expirada. Entre novamente.', 401);
+      }
+    }
+
     if (_token == null && !await _renovarSessao()) {
       throw const MovSegApiError('Sessão expirada. Entre novamente.', 401);
     }
+    verificarSessao();
     final tokenEnviado = _token;
     var resposta = await _comPrazo(enviar, prazo: prazo);
+    verificarSessao();
     if (resposta.statusCode == 401 &&
         ((_token != null && _token != tokenEnviado) ||
             await _renovarSessao())) {
+      verificarSessao();
       resposta = await _comPrazo(enviar, prazo: prazo);
+      verificarSessao();
+      if (resposta.statusCode == 401) await _expirar();
     }
     if (resposta.statusCode >= 400) throw _erro(resposta);
     return resposta;
@@ -189,12 +251,14 @@ class MovSegApiClient {
 
   Map<String, String> get headersEvidencia => _authHeaders;
 
+  static const tamanhoPagina = 30;
+
   Future<List<UnidadeResumo>> listarUnidades(
       {String? busca, int pagina = 0}) async {
     final uri = Uri.parse('$baseUrl/api/v1/unidades').replace(
       queryParameters: {
         'pagina': '$pagina',
-        'tamanho': '30',
+        'tamanho': '$tamanhoPagina',
         if (busca != null && busca.isNotEmpty) 'busca': busca,
       },
     );

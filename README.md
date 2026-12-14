@@ -27,18 +27,18 @@ O repositório segue uma organização convencional de monorepo desacoplada por 
 
 ```text
 ProjetoFinal-MovSeg/
-├── backend/            # API REST centralizada (Java 21, Spring Boot 3.4, Gradle, Flyway, PostgreSQL)
-├── web/                # Portal Web Administrativo e Passaporte Público (Next.js 15, TypeScript, Tailwind CSS)
+├── backend/            # API REST centralizada (Java 21, Spring Boot 4.1, Gradle, Flyway, PostgreSQL)
+├── web/                # Portal Web Administrativo e Passaporte Público (Next.js 16, TypeScript, Tailwind CSS)
 ├── mobile/             # Aplicativo Mobile dos Entregadores (Flutter 3, Dart, ImagePicker, Geolocator)
-├── docker-compose.yml  # Infraestrutura local (PostgreSQL 16 + MinIO Object Storage)
+├── docker-compose.yml  # Infraestrutura local (PostgreSQL 16)
 └── README.md           # Documentação técnica e guia operacional
 ```
 
 ### Pilha Tecnológica
-- **Backend (`backend/`):** Java 21 + **Spring Boot 3.4** (Spring Web, Spring Data JPA, Spring Security + JWT, Bean Validation, Flyway, Springdoc OpenAPI).
+- **Backend (`backend/`):** Java 21 + **Spring Boot 4.1** (Spring Web, Spring Data JPA, Spring Security + JWT, Bean Validation, Flyway, Springdoc OpenAPI).
 - **Banco de Dados:** **PostgreSQL** com colunas `JSONB` para especificações técnicas e checklists dinâmicos, além de triggers `BEFORE UPDATE OR DELETE` garantindo comportamento *append-only* (WORM).
 - **Armazenamento de mídia:** A API grava em `./storage/evidences` por padrão. Use `STORAGE_DIR` para configurar um volume persistente. Os marcos exigem uma foto ou um vídeo nos formatos aceitos pela API.
-- **Web Administrativo (`web/`):** **Next.js 15** (App Router), React 19, TypeScript e Tailwind CSS v4.
+- **Web Administrativo (`web/`):** **Next.js 16** (App Router), React 19, TypeScript e Tailwind CSS v4.
 - **Mobile Entregadores (`mobile/`):** **Flutter** (Dart) com captura oficial de câmera (foto e vídeo), cálculo local de SHA-256, geolocalização GPS e exibição de QR Code para validação pelo cliente.
 
 ---
@@ -186,7 +186,9 @@ erDiagram
 
 ## 6. Como Executar o Projeto
 
-### 1. Infraestrutura (PostgreSQL + MinIO)
+Consulte a [revisão de lançamento](docs/release.md) para os requisitos de produção, testes, variáveis, migrações e rollback.
+
+### 1. Infraestrutura (PostgreSQL)
 ```bash
 docker compose up -d
 ```
@@ -206,7 +208,7 @@ cd backend
 ### 3. Portal Web Administrativo (`web/`)
 ```bash
 cd web
-npm install
+npm ci
 npm run dev
 ```
 - Acesse `http://localhost:3000` para a página inicial, `/login` para o portal ou `/rastreio` para a consulta pela etiqueta. O código `MOV-SEC-8893-XP` está disponível com os dados de demonstração.

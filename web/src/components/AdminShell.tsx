@@ -40,6 +40,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [erroSessao, setErroSessao] = useState(false);
   const [verificacao, setVerificacao] = useState(0);
   const [falhaSaida, setFalhaSaida] = useState(false);
+  const [saindo, setSaindo] = useState(false);
 
   useEffect(() => {
     limparSessaoLegada();
@@ -81,6 +82,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   async function handleLogout() {
+    if (saindo) return;
+    setSaindo(true);
     setFalhaSaida(false);
     try {
       await api.logout();
@@ -88,6 +91,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       router.replace("/login");
     } catch {
       setFalhaSaida(true);
+      setSaindo(false);
     }
   }
 
@@ -100,6 +104,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={handleLogout}
+            disabled={saindo}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-brand-light hover:bg-white/10 lg:hidden"
           >
             <LogOut size={17} aria-hidden="true" /> Sair
@@ -125,7 +130,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <div className="rounded-xl border border-white/12 bg-white/6 px-3 py-3.5">
             <p className="truncate text-sm font-semibold" title={user.nome}>{user.nome}</p>
             <p className="mt-0.5 text-xs text-brand-light">{PERFIS[user.perfil]}</p>
-            <button type="button" onClick={handleLogout} className="-ml-2 mt-3 flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm text-brand-light hover:bg-white/10">
+            <button type="button" disabled={saindo} onClick={handleLogout} className="-ml-2 mt-3 flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm text-brand-light hover:bg-white/10">
               <LogOut size={17} aria-hidden="true" /> Sair da conta
             </button>
           </div>

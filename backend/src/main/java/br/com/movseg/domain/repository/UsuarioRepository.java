@@ -16,6 +16,12 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID> {
     Optional<Usuario> findByMatriculaOuClientId(String matriculaOuClientId);
     boolean existsByAtivoTrueAndPerfil(PerfilUsuario perfil);
 
+    @Query("SELECT u.id FROM Usuario u WHERE LOWER(u.email) = LOWER(:login)")
+    Optional<UUID> idPorEmail(@Param("login") String login);
+
+    @Query("SELECT u.id FROM Usuario u WHERE u.matriculaOuClientId = :login")
+    Optional<UUID> idPorMatricula(@Param("login") String login);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM Usuario u WHERE u.id = :id")
     Optional<Usuario> bloquear(@Param("id") UUID id);

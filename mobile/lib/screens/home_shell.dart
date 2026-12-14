@@ -27,6 +27,8 @@ class _HomeShellState extends State<HomeShell> {
   String? _erro;
   bool _ocupado = false;
   int _aba = 0;
+  int _pagina = 0;
+  String _termoConsultado = '';
 
   @override
   void dispose() {
@@ -34,20 +36,30 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  Future<void> _buscar({bool listarTodos = false}) async {
-    final termo = _busca.text.trim();
-    if ((!listarTodos && termo.isEmpty) || _ocupado) return;
+  Future<void> _buscar({bool listarTodos = false, int? pagina}) async {
+    final termo = pagina != null
+        ? _termoConsultado
+        : listarTodos
+            ? ''
+            : _busca.text.trim();
+    if ((pagina == null && !listarTodos && termo.isEmpty) || _ocupado) return;
     FocusScope.of(context).unfocus();
     setState(() {
-      if (listarTodos) _busca.clear();
-      _resultados = null;
+      if (listarTodos || pagina != null) _busca.text = termo;
+      if (pagina == null) _resultados = null;
       _erro = null;
       _ocupado = true;
     });
     try {
       final unidades =
-          await widget.api.listarUnidades(busca: listarTodos ? null : termo);
-      if (mounted) setState(() => _resultados = unidades);
+          await widget.api.listarUnidades(busca: termo, pagina: pagina ?? 0);
+      if (mounted) {
+        setState(() {
+          _termoConsultado = termo;
+          _pagina = pagina ?? 0;
+          _resultados = unidades;
+        });
+      }
     } catch (erro) {
       if (mounted) setState(() => _erro = _mensagem(erro));
     } finally {
@@ -242,6 +254,28 @@ class _HomeShellState extends State<HomeShell> {
               child: Text(_erro!,
                   style: TextStyle(color: tema.colorScheme.error))),
         ],
+        if (resultados != null &&
+            (_pagina > 0 || resultados.length == MovSegApiClient.tamanhoPagina))
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton(
+                onPressed: _ocupado || _pagina == 0
+                    ? null
+                    : () => _buscar(pagina: _pagina - 1),
+                child: const Text('Anterior'),
+              ),
+              Semantics(liveRegion: true, child: Text('Página ${_pagina + 1}')),
+              TextButton(
+                onPressed: _ocupado ||
+                        resultados.length < MovSegApiClient.tamanhoPagina
+                    ? null
+                    : () => _buscar(pagina: _pagina + 1),
+                child: const Text('Próxima'),
+              ),
+            ],
+          ),
         if (resultados != null && resultados.isEmpty)
           const Padding(
             padding: EdgeInsets.only(top: 18),

@@ -63,6 +63,66 @@ class MovSegApiIntegrationTest {
     }
 
     @Test
+    @Order(7)
+    void aceitaApenasMetricasConhecidasEAutenticadas() throws Exception {
+        String rota = "/api/v1/dashboard/metricas";
+        String corpo = "{\"evento\":\"LCP\",\"valor\":100}";
+        mockMvc.perform(post(rota).contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isUnauthorized());
+        String token = "Bearer " + login("operador@movseg.com.br", "MovSeg@2026");
+        mockMvc.perform(post(rota).header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post(rota).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(corpo.replace("LCP", "OUTRO"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Order(6)
+    void geraIdentificadoresDistintosParaUnidadesDoMesmoLote() throws Exception {
+        String admin = "Bearer " + login("admin@movseg.com.br", "MovSeg@2026");
+        var produto = objectMapper.readTree(mockMvc.perform(get("/api/v1/produtos")
+                .header("Authorization", admin)).andReturn().getResponse().getContentAsString()).get(0).path("id").asText();
+        var ids = new java.util.HashSet<String>();
+        for (String serie : java.util.List.of("QA-RF03-1", "QA-RF03-2")) {
+            var unidade = objectMapper.readTree(mockMvc.perform(post("/api/v1/unidades")
+                    .header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("produtoId", produto, "numeroSerie", serie,
+                            "loteFabricacao", "LOTE", "ordemProducao", "OP-03"))))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+            String cadeia = unidade.path("chainId").asText();
+            org.junit.jupiter.api.Assertions.assertTrue(cadeia.matches("#MOV-[A-F0-9]{32}"));
+            org.junit.jupiter.api.Assertions.assertTrue(ids.add(cadeia));
+        }
+    }
+
+    @Test
+    @Order(5)
+    void deveValidarChecklistPermissoesEPaginacao() throws Exception {
+        String admin = "Bearer " + login("admin@movseg.com.br", "MovSeg@2026");
+        String operador = "Bearer " + login("operador@movseg.com.br", "MovSeg@2026");
+        for (var recurso : java.util.List.of("produtos", "unidades", "auth/usuarios", "ocorrencias")) {
+            mockMvc.perform(get("/api/v1/" + recurso + "?pagina=-1").header("Authorization", admin))
+                    .andExpect(status().isBadRequest());
+            mockMvc.perform(get("/api/v1/" + recurso + "?tamanho=1").header("Authorization", admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        }
+        var produtos = objectMapper.readTree(mockMvc.perform(get("/api/v1/produtos")
+                        .header("Authorization", admin)).andReturn().getResponse().getContentAsString());
+        String rota = "/api/v1/produtos/" + produtos.get(0).path("id").asText() + "/checklist";
+        var item = Map.of("codigo", "CH1", "item", "Peças", "categoria", "Controle", "criterio", "Sem danos");
+        for (var lista : java.util.List.of(java.util.List.of(item, item), java.util.List.of(Map.of("item", 1)))) {
+            mockMvc.perform(put(rota).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("checklistPadrao", lista))))
+                    .andExpect(status().isBadRequest());
+        }
+        String corpo = objectMapper.writeValueAsString(Map.of("checklistPadrao", java.util.List.of(item)));
+        mockMvc.perform(put(rota).header("Authorization", operador).contentType(MediaType.APPLICATION_JSON)
+                .content(corpo)).andExpect(status().isForbidden());
+        mockMvc.perform(put(rota).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(corpo)).andExpect(status().isOk()).andExpect(jsonPath("$.checklistPadrao[0].codigo").value("CH1"));
+    }
+
+    @Test
     @Order(4)
     void deveConcederERevogarAcessoEEncerrarSessao() throws Exception {
         String admin = "Bearer " + login("admin@movseg.com.br", "MovSeg@2026");

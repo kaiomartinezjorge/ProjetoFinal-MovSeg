@@ -39,7 +39,9 @@ jobs:
           MOVSEG_TEST_POSTGRES_URL: jdbc:postgresql://localhost:5432/movseg_test
           MOVSEG_TEST_POSTGRES_USER: movseg_test
           MOVSEG_TEST_POSTGRES_PASSWORD: movseg_test
-        run: bash gradlew --no-daemon test bootJar
+        run: bash gradlew --no-daemon test bootJar listarPacotesRuntime
+      - name: Consultar avisos de segurança da API e do aplicativo
+        run: node scripts/auditar-pacotes.mjs
       - name: Lint, dependências e build da Web
         working-directory: web
         run: |
@@ -90,3 +92,42 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: flutter test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Validar AAB com certificado descartável de teste
+        env:
+          API_URL: https://api.example.test
+          PRIVACY_URL: https://web.example.test/privacidade
+          PRIVACY_CONTACT: qa@example.test
+          MOVSEG_ANDROID_KEY_ALIAS: qa
+        run: |
+          export MOVSEG_ANDROID_STORE_FILE="$RUNNER_TEMP/qa.jks"
+          export MOVSEG_ANDROID_STORE_PASSWORD="$(openssl rand -hex 24)"
+          export MOVSEG_ANDROID_KEY_PASSWORD="$MOVSEG_ANDROID_STORE_PASSWORD"
+          keytool -genkeypair -keystore "$MOVSEG_ANDROID_STORE_FILE" -alias qa -keyalg RSA -keysize 2048 \
+            -validity 2 -storepass:env MOVSEG_ANDROID_STORE_PASSWORD -keypass:env MOVSEG_ANDROID_KEY_PASSWORD \
+            -dname "CN=MovSeg CI"
+          dart tool/release.dart appbundle
+          du -h build/app/outputs/bundle/release/*.aab
+
+  ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.8"
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Compilar iOS sem assinatura de distribuição
+        run: |
+          flutter build ios --release --no-codesign --no-pub \
+            --dart-define=API_URL=https://api.example.test \
+            --dart-define=PRIVACY_URL=https://web.example.test/privacidade \
+            --dart-define=PRIVACY_CONTACT=qa@example.test
+          du -sh build/ios/iphoneos/Runner.app

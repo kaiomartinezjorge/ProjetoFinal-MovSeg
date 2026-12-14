@@ -52,3 +52,17 @@ tasks.jacocoTestReport {
         html.required.set(true)
     }
 }
+
+tasks.register("listarPacotesRuntime") {
+    val dependencias = configurations.runtimeClasspath.get().incoming.artifacts.resolvedArtifacts
+    val destino = layout.buildDirectory.file("reports/pacotes-runtime.txt")
+    inputs.files(configurations.runtimeClasspath)
+    outputs.file(destino)
+    doLast {
+        val arquivo = destino.get().asFile
+        arquivo.parentFile.mkdirs()
+        arquivo.writeText(dependencias.get().mapNotNull {
+            it.id.componentIdentifier as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
+        }.map { "${it.group}:${it.module}:${it.version}" }.distinct().sorted().joinToString("\n"))
+    }
+}

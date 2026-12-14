@@ -4,6 +4,8 @@ import br.com.movseg.domain.entity.Usuario;
 import br.com.movseg.dto.AuthDtos;
 import br.com.movseg.service.AuthService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.CacheControl;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -46,8 +48,10 @@ public class AuthController {
 
     @GetMapping("/usuarios")
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPERVISOR_QUALIDADE')")
-    public ResponseEntity<List<AuthDtos.UsuarioResponse>> listarUsuarios() {
-        return ResponseEntity.ok(authService.listarUsuarios());
+    public ResponseEntity<List<AuthDtos.UsuarioResponse>> listarUsuarios(
+            @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int pagina,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(100) int tamanho) {
+        return ResponseEntity.ok(authService.listarUsuarios(pagina, tamanho));
     }
 
     @PostMapping("/usuarios")

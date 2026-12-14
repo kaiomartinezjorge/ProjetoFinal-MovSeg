@@ -134,7 +134,8 @@ export const api = {
       `/api/v1/unidades?pagina=${pagina}&tamanho=${tamanho}${busca ? `&busca=${encodeURIComponent(busca)}` : ""}`
     ),
 
-  listarUsuarios: () => request<Usuario[]>("/api/v1/auth/usuarios"),
+  listarUsuarios: (pagina = 0, tamanho = 50) =>
+    request<Usuario[]>(`/api/v1/auth/usuarios?pagina=${pagina}&tamanho=${tamanho}`),
 
   alterarAcesso: (unidadeId: string, usuarioId: string, conceder: boolean) =>
     request<void>(`/api/v1/unidades/${unidadeId}/acessos/${usuarioId}`, {
@@ -199,7 +200,8 @@ export const api = {
     });
   },
 
-  listarProdutos: () => request<Produto[]>("/api/v1/produtos"),
+  listarProdutos: (pagina = 0, tamanho = 50) =>
+    request<Produto[]>(`/api/v1/produtos?pagina=${pagina}&tamanho=${tamanho}`),
 
   criarProduto: (payload: {
     sku: string;
@@ -222,10 +224,11 @@ export const api = {
       body: JSON.stringify({ checklistPadrao }),
     }),
 
-  listarOcorrencias: (status?: StatusOcorrencia) =>
-    request<OcorrenciaAvaria[]>(
-      `/api/v1/ocorrencias${status ? `?status=${status}` : ""}`
-    ),
+  listarOcorrencias: (pagina: number, tamanho: number, busca: string, unidade: string | null) => {
+    const params = new URLSearchParams({ pagina: String(pagina), tamanho: String(tamanho), busca });
+    if (unidade) params.set("unidade", unidade);
+    return request<OcorrenciaAvaria[]>(`/api/v1/ocorrencias?${params}`);
+  },
 
   analisarOcorrencia: (
     id: string,

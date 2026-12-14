@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { configuracaoWeb } from "@/lib/publicacao";
 
 export function proxy(request: NextRequest) {
+  const { segura, valida } = configuracaoWeb(process.env);
+  if (!valida) {
+    return new NextResponse("Configuração de publicação incompleta.", {
+      status: 503, headers: { "Cache-Control": "no-store" },
+    });
+  }
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const development = process.env.NODE_ENV === "development";
   const policy = [
@@ -22,7 +29,7 @@ export function proxy(request: NextRequest) {
   response.headers.set("Content-Security-Policy", policy);
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Content-Type-Options", "nosniff");
-  if (process.env.MOVSEG_RELEASE === "true") {
+  if (segura) {
     response.headers.set("Strict-Transport-Security", "max-age=31536000");
   }
   return response;

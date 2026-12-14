@@ -3,6 +3,7 @@ package br.com.movseg.domain.repository;
 import br.com.movseg.domain.entity.OcorrenciaAvaria;
 import br.com.movseg.domain.enums.StatusOcorrencia;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,17 +12,24 @@ import java.util.List;
 import java.util.UUID;
 
 public interface OcorrenciaAvariaRepository extends JpaRepository<OcorrenciaAvaria, UUID> {
-    List<OcorrenciaAvaria> findAllByOrderByAbertoEmDesc();
-    List<OcorrenciaAvaria> findByStatusChamadoOrderByAbertoEmDesc(StatusOcorrencia statusChamado);
+    @EntityGraph(attributePaths = {"unidadeMovel.produto", "marcoDeteccao", "analisadoPor"})
     List<OcorrenciaAvaria> findByUnidadeMovelIdOrderByAbertoEmDesc(UUID unidadeMovelId);
 
+    @EntityGraph(attributePaths = {"unidadeMovel.produto", "marcoDeteccao", "analisadoPor"})
     @Query("""
         SELECT o FROM OcorrenciaAvaria o
         WHERE (:status IS NULL OR o.statusChamado = :status)
           AND (:usuarioId IS NULL OR :usuarioId MEMBER OF o.unidadeMovel.usuariosAutorizados)
+          AND (:unidade IS NULL OR o.unidadeMovel.id = :unidade)
+          AND (:busca = '' OR LOWER(CONCAT(o.unidadeMovel.codigoQr, ' ', o.unidadeMovel.loteFabricacao,
+                ' ', o.unidadeMovel.produto.nome, ' ', o.tipoAvaria, ' ',
+                CASE WHEN o.statusChamado = EM_ANALISE THEN 'Em análise'
+                     WHEN o.statusChamado = GARANTIA_APROVADA THEN 'Garantia aprovada'
+                     ELSE CAST(o.statusChamado AS string) END)) LIKE LOWER(CONCAT('%', :busca, '%')))
         ORDER BY o.abertoEm DESC, o.id DESC
         """)
-    List<OcorrenciaAvaria> listarComEscopo(@Param("status") StatusOcorrencia status, @Param("usuarioId") UUID usuarioId);
+    List<OcorrenciaAvaria> listarComEscopo(@Param("status") StatusOcorrencia status, @Param("usuarioId") UUID usuarioId,
+                                         @Param("unidade") UUID unidade, @Param("busca") String busca, Pageable pagina);
 
     long countByStatusChamado(StatusOcorrencia statusChamado);
 

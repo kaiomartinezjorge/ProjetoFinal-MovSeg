@@ -1,10 +1,11 @@
 ﻿"use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ClipboardCheck, PackagePlus, Printer, QrCode } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { AdminShell } from "@/components/AdminShell";
+import { Paginacao, tamanhoPagina } from "@/components/Paginacao";
 import { api, getSavedUser } from "@/lib/api";
 import { ETAPAS, RESULTADOS } from "@/lib/rastreabilidade";
 import type { EtapaRastreabilidade, PerfilUsuario, Produto, ResultadoMarco, UnidadeResumo } from "@/lib/types";
@@ -56,10 +57,13 @@ function Operacoes() {
   const [erroCarga, setErroCarga] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [recarga, setRecarga] = useState(0);
+  const [pagina, setPagina] = useState(0);
+  const [paginaProdutos, setPaginaProdutos] = useState(0);
+  const operacao = useRef<string | null>(null);
 
   useEffect(() => {
     let ativo = true;
-    Promise.all([api.listarProdutos(), api.listarUnidades()]).then(([listaProdutos, listaUnidades]) => {
+    Promise.all([api.listarProdutos(paginaProdutos, tamanhoPagina), api.listarUnidades(undefined, pagina, tamanhoPagina)]).then(([listaProdutos, listaUnidades]) => {
       if (!ativo) return;
       setProdutos(listaProdutos);
       setUnidades(listaUnidades);
@@ -69,7 +73,7 @@ function Operacoes() {
       if (ativo) setCarregando(false);
     });
     return () => { ativo = false; };
-  }, [recarga]);
+  }, [recarga, pagina, paginaProdutos]);
 
   const candidatas = unidades.filter((unidade) => etapasPermitidas?.includes(etapasFabris[unidade.totalMarcos]));
   const selecionada = candidatas.find((unidade) => unidade.id === id);
@@ -95,6 +99,7 @@ function Operacoes() {
           });
           setProdutos((lista) => [...lista, produto]);
           setProdutoDaUnidade(produto.id);
+          setPaginaProdutos(0);
           setAba("unidade");
           setSucesso(`${produto.nome} foi cadastrado. Vincule uma unidade ao pedido para gerar a etiqueta.`);
           break;
@@ -110,6 +115,7 @@ function Operacoes() {
             clienteDestinatario: valor(dados, "destinatario") || undefined,
           });
           setEtiqueta(unidade);
+          setPagina(0);
           setSucesso("Unidade vinculada ao pedido. A etiqueta está disponível para impressão.");
           break;
         }
@@ -125,6 +131,7 @@ function Operacoes() {
           if (resultado === "REPROVADO" && (!tipoAvaria || !observacoes)) {
             throw new Error("Informe o tipo de avaria e descreva o que foi encontrado.");
           }
+          operacao.current ??= crypto.randomUUID();
           await api.registrarMarcoFabril(selecionada.id, {
             etapa,
             resultado,
@@ -134,7 +141,8 @@ function Operacoes() {
             houveAvaria: resultado === "REPROVADO",
             tipoAvaria: resultado === "REPROVADO" ? tipoAvaria : undefined,
             descricaoAvaria: resultado === "REPROVADO" ? observacoes : undefined,
-          }, arquivo);
+          }, arquivo, operacao.current);
+          operacao.current = null;
           setId("");
           setSucesso(`${ETAPAS[etapa]} registrada no histórico de ${selecionada.codigoQr}.`);
           break;
@@ -194,6 +202,8 @@ function Operacoes() {
         {podeUnidade && (
           <form hidden={aba !== "unidade"} className={`${painel} ${aba === "unidade" ? "grid gap-3" : "hidden"}`} onSubmit={(event) => salvar(event, "unidade")}>
             <h2 className="font-headline mb-1 flex items-center gap-2 text-xl font-bold"><QrCode size={20} className="text-brand-steel" aria-hidden="true" /> Nova unidade</h2>
+            <Paginacao lista="produtos" pagina={paginaProdutos} quantidade={produtos.length} ocupado={carregando || Boolean(ocupado)}
+              mudar={(nova) => { setProdutoDaUnidade(""); setProdutos([]); setErroCarga(null); setCarregando(true); setPaginaProdutos(nova); }} />
             <label className={rotulo}>Produto<select name="produto" required value={produtoDaUnidade} onChange={(event) => setProdutoDaUnidade(event.target.value)} className={campo}><option value="" disabled>{carregando ? "Carregando produtos…" : "Selecione o produto"}</option>{produtos.map((produto) => <option key={produto.id} value={produto.id}>{produto.nome} · {produto.sku}</option>)}</select></label>
             <label className={rotulo}>Ordem de produção<input name="ordem" required maxLength={60} placeholder="Ex. OP-2026-1001" className={campo} /></label>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -212,17 +222,21 @@ function Operacoes() {
           </form>
         )}
         {etapasPermitidas && (
-          <form hidden={aba !== "marco"} className={`${painel} ${aba === "marco" ? "grid gap-3" : "hidden"}`} onSubmit={(event) => salvar(event, "marco")}>
+          <form hidden={aba !== "marco"} className={painel} onChange={() => { operacao.current = null; }} onSubmit={(event) => salvar(event, "marco")}>
+            <fieldset className="grid min-w-0 gap-3" disabled={Boolean(ocupado)}>
             <h2 className="font-headline mb-1 flex items-center gap-2 text-xl font-bold"><ClipboardCheck size={20} className="text-brand-steel" aria-hidden="true" /> Registro fabril</h2>
             <label className={rotulo}>Unidade<select name="unidade" required value={id} onChange={(event) => setId(event.target.value)} className={campo}><option value="">{carregando ? "Carregando unidades…" : "Selecione série ou código QR"}</option>{candidatas.map((unidade) => <option key={unidade.id} value={unidade.id}>{unidade.codigoQr} · {unidade.ordemProducao}</option>)}</select></label>
             {etapa && <p className="rounded-lg bg-brand-tint px-3 py-2 text-sm font-semibold text-brand-navy">Etapa a registrar · {ETAPAS[etapa]}</p>}
-            {!carregando && !candidatas.length && <p className="text-sm text-brand-muted">Nenhuma unidade aguarda uma etapa disponível para seu perfil.</p>}
+            <Paginacao pagina={pagina} quantidade={unidades.length} ocupado={carregando || Boolean(ocupado)}
+              mudar={(nova) => { setId(""); setUnidades([]); setErroCarga(null); setCarregando(true); setPagina(nova); }} />
+            {!carregando && !candidatas.length && <p className="text-sm text-brand-muted">Nenhuma etapa disponível para seu perfil nesta página.</p>}
             <label className={rotulo}>Resultado<select name="resultado" defaultValue="APROVADO" className={campo}>{Object.entries(RESULTADOS).map(([valor, titulo]) => <option key={valor} value={valor}>{titulo}</option>)}</select></label>
             <label className={rotulo}>Local<input name="local" maxLength={200} placeholder="Galpão ou doca" className={campo} /></label>
             <label className={rotulo}>Tipo de avaria (para reprovação)<input name="tipoAvaria" maxLength={80} className={campo} /></label>
             <label className={rotulo}>Observações ou descrição da avaria<textarea name="observacoes" maxLength={2000} rows={2} className={campo} /></label>
             <label className={rotulo}>Evidência<input name="arquivo" type="file" accept="image/*,video/*" required className={`${campo} cursor-pointer file:mr-2 file:font-semibold file:text-brand-steel`} /></label>
             <button type="submit" disabled={Boolean(ocupado) || carregando || !etapa} className={botao}>{ocupado === "marco" ? "Enviando…" : "Registrar etapa e evidência"}</button>
+            </fieldset>
           </form>
         )}
         {podeProduto && (

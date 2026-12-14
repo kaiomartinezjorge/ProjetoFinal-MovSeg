@@ -8,6 +8,7 @@ import {
   PackageOpen, Plus, Printer, QrCode, RefreshCw, Search, ShieldCheck, TriangleAlert,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { AcessoUnidade } from "@/components/AcessoUnidade";
 import { EvidenciaPreview } from "@/components/EvidenciaPreview";
 import { api, getSavedUser } from "@/lib/api";
 import { ETAPAS, formatarRegistro, RESULTADO_CORES, RESULTADOS, rotuloOrigem, STATUS_OCORRENCIA, STATUS_UNIDADE } from "@/lib/rastreabilidade";
@@ -114,6 +115,8 @@ function Historico({ dados }: { dados: TimelineUnidade }) {
         </div>
       </section>
 
+      {["ADMIN", "SUPERVISOR_QUALIDADE"].includes(getSavedUser()?.perfil ?? "") &&
+        <AcessoUnidade key={unidade.id} unidadeId={unidade.id} />}
       <section className={`${surface} p-5 sm:p-6`} aria-labelledby="linha-titulo">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
           <h2 id="linha-titulo" className="font-headline text-xl font-bold">Linha do tempo</h2>
@@ -251,11 +254,14 @@ function Pedidos() {
         </div>
       </div>
 
+      <p className="no-print text-sm text-brand-muted">Resumo dos resultados desta página</p>
       <dl className="no-print grid grid-cols-2 gap-2.5 xl:grid-cols-4 xl:gap-4">
         {metricas.map(({ label, valor, icon: Icon, tone }) => (
           <div key={label} className="portal-surface min-w-0 p-3 sm:p-4">
-            <span className={`grid size-9 place-items-center rounded-xl ${tone}`}><Icon size={18} aria-hidden="true" /></span>
-            <dt className="mt-3 text-sm font-semibold leading-snug text-brand-muted">{label}</dt>
+            <dt className="text-sm font-semibold leading-snug text-brand-muted">
+              <span className={`mb-3 grid size-9 place-items-center rounded-xl ${tone}`}><Icon size={18} aria-hidden="true" /></span>
+              {label}
+            </dt>
             <dd className="font-headline mt-1 text-3xl leading-none font-bold tabular-nums sm:text-4xl">{loading || erroLista ? "—" : valor.toLocaleString("pt-BR")}</dd>
           </div>
         ))}

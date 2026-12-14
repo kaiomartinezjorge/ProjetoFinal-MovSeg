@@ -23,6 +23,7 @@ import java.util.*;
 @Profile("!prod")
 @ConditionalOnProperty(name = "movseg.demo.enabled", havingValue = "true")
 public class DataSeeder implements CommandLineRunner {
+    public static final String SENHA_DEMO = "MovSeg@2026";
 
     private final UsuarioRepository usuarioRepository;
     private final ProdutoRepository produtoRepository;
@@ -224,7 +225,7 @@ public class DataSeeder implements CommandLineRunner {
         u.setMatriculaOuClientId(matricula);
         u.setNome(nome);
         u.setEmail(email);
-        u.setSenhaHash(passwordEncoder.encode("MovSeg@2026"));
+        u.setSenhaHash(passwordEncoder.encode(SENHA_DEMO));
         u.setPerfil(perfil);
         u.setTerminalOuVeiculo(terminal);
         u.setAtivo(true);

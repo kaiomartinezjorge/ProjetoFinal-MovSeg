@@ -5,6 +5,9 @@ import br.com.movseg.domain.enums.StatusOcorrencia;
 import br.com.movseg.dto.OcorrenciaDtos;
 import br.com.movseg.service.OcorrenciaAvariaService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -26,9 +29,13 @@ public class OcorrenciaAvariaController {
 
     @GetMapping
     public ResponseEntity<List<OcorrenciaDtos.OcorrenciaResponse>> listar(
-            @RequestParam(required = false) StatusOcorrencia status
+            @RequestParam(required = false) StatusOcorrencia status,
+            @RequestParam(required = false) UUID unidade,
+            @RequestParam(defaultValue = "") @Size(max = 120) String busca,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int pagina,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(100) int tamanho
     ) {
-        return ResponseEntity.ok(ocorrenciaService.listar(status));
+        return ResponseEntity.ok(ocorrenciaService.listar(status, unidade, busca, pagina, tamanho));
     }
 
     @PostMapping

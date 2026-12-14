@@ -27,8 +27,11 @@ class PrivacidadeScreen extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
             const Text(
-                'Solicite acesso, correção ou exclusão quando cabível à equipe responsável pelo ambiente MovSeg que você usa. Evite enviar documentos no primeiro contato.'),
+                'Para solicitar acesso, correção ou exclusão da conta e dos dados, envie um e-mail ao responsável pelo MovSeg. Use o assunto “Privacidade MovSeg” e informe sua relação com a empresa. Evite anexar documentos. A equipe confirmará sua identidade e informará quais registros precisam ser mantidos e por quanto tempo.'),
             if (contato.isNotEmpty) const SelectableText(contato),
+            if (const bool.fromEnvironment('MOVSEG_METRICAS'))
+              const Text(
+                  'O diagnóstico envia apenas a categoria e a contagem de falhas à API durante a sessão autenticada.'),
             if (url.isNotEmpty) ...[
               const SizedBox(height: 20),
               const Text('Política de privacidade completa'),

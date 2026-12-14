@@ -16,6 +16,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -64,6 +65,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({DataIntegrityViolationException.class, ObjectOptimisticLockingFailureException.class})
     public ResponseEntity<Map<String, Object>> handleConflito(Exception ex) {
         return build(HttpStatus.CONFLICT, "Dados em conflito. Atualize a tela e confira os valores.");
+    }
+
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void clienteDesconectado() {
+        LOG.debug("Resposta interrompida pelo cliente.");
     }
 
     @ExceptionHandler(Exception.class)

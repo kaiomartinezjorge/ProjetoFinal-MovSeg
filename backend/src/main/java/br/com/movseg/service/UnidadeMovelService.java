@@ -134,7 +134,7 @@ public class UnidadeMovelService {
             throw new ApiException(HttpStatus.CONFLICT, "Código QR já cadastrado.");
         }
         u.setCodigoQr(qr);
-        u.setChainId("#MOV-" + Math.abs(qr.hashCode() % 9000 + 1000));
+        u.setChainId("#MOV-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT));
         u.setTransportadora(req.transportadora());
         u.setDestinoCidade(req.destinoCidade());
         u.setClienteDestinatario(req.clienteDestinatario());
